@@ -42,12 +42,11 @@ const DRAWER_LABELS = {
     'sys-settings-button': () => t`API`,
     'advanced-formatting-button': () => t`Formatting`,
     'WI-SP-button': () => t`World Info`,
+    'Scripts-SP-button': () => t`Scripts`,
     'user-settings-button': () => t`Settings`,
-    'backgrounds-button': () => t`Backgrounds`,
     'extensions-settings-button': () => t`Extensions`,
     'persona-management-button': () => t`Persona`,
     'rightNavHolder': () => t`Characters`,
-    'ux_search_button': () => t`Search`,
 };
 
 const DEFAULT_TOAST_POSITION = 'toast-top-center';
@@ -87,31 +86,26 @@ export function labelTopBarDrawers() {
 }
 
 /**
- * Adds the search button to the start of the top bar. It is hidden by CSS in the Classic style.
+ * Adds the settings search button inside User Settings, next to the interface style switch.
+ * The Ctrl+K hotkey still opens search directly in non-classic styles.
  */
 function addSearchButton() {
-    const topBar = document.getElementById('top-settings-holder');
-    if (!topBar || document.getElementById('ux_search_button')) return;
-    const drawer = document.createElement('div');
-    drawer.id = 'ux_search_button';
-    drawer.classList.add('drawer');
-    const toggle = document.createElement('div');
-    toggle.classList.add('drawer-toggle');
-    toggle.setAttribute('role', 'button');
-    toggle.tabIndex = 0;
-    const icon = document.createElement('div');
-    icon.classList.add('drawer-icon', 'fa-solid', 'fa-magnifying-glass', 'fa-fw', 'closedIcon');
-    icon.title = t`Search all settings (Ctrl+K)`;
-    toggle.append(icon);
-    toggle.addEventListener('click', () => openSettingsSearch());
-    toggle.addEventListener('keydown', (e) => {
+    const host = document.getElementById('ux-style-block');
+    if (!host || document.getElementById('ux_settings_search_button')) return;
+    const button = document.createElement('div');
+    button.id = 'ux_settings_search_button';
+    button.classList.add('menu_button', 'menu_button_icon', 'fa-solid', 'fa-magnifying-glass');
+    button.textContent = t`Search all settings (Ctrl+K)`;
+    button.setAttribute('role', 'button');
+    button.tabIndex = 0;
+    button.addEventListener('click', () => openSettingsSearch());
+    button.addEventListener('keydown', (e) => {
         if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             openSettingsSearch();
         }
     });
-    drawer.append(toggle);
-    topBar.prepend(drawer);
+    host.append(button);
 }
 
 /**

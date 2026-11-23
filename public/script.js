@@ -53,6 +53,10 @@ import {
     isLorebookFile,
 } from './scripts/world-info.js';
 
+import { getScriptOverrides, clearScriptOverrides } from './scripts/scripts-sandbox.js';
+import { initScriptsPanel } from './scripts/scripts-panel.js';
+import { runScriptsForGeneration } from './scripts/scripts-engine.js';
+
 import {
     groups,
     selected_group,
@@ -768,6 +772,7 @@ async function firstLoadInit() {
     await initSlashCommandAutoComplete();
     initMacroAutoComplete();
     initWorldInfo();
+    initScriptsPanel();
     initHorde();
     initRossMods();
     initStats();
@@ -3429,27 +3434,37 @@ export function getCharacterCardFieldsLazy({ chid = undefined } = {}) {
             return baseChatReplace(character.data?.extensions?.depth_prompt?.prompt?.trim());
         },
         creatorNotes: () => {
+            const scriptOverride = getScriptOverrides()?.character?.creator_notes;
+            if (typeof scriptOverride === 'string') return scriptOverride;
             if (!character) return '';
             return baseChatReplace(character.data?.creator_notes?.trim());
         },
         // These four fields may be overridden by group cards
         description: () => {
+            const scriptOverride = getScriptOverrides()?.character?.description;
+            if (typeof scriptOverride === 'string') return scriptOverride;
             if (groupCardsLazy) return groupCardsLazy.description;
             if (!character) return '';
             return baseChatReplace(character.description?.trim());
         },
         personality: () => {
+            const scriptOverride = getScriptOverrides()?.character?.personality;
+            if (typeof scriptOverride === 'string') return scriptOverride;
             if (groupCardsLazy) return groupCardsLazy.personality;
             if (!character) return '';
             return baseChatReplace(character.personality?.trim());
         },
         scenario: () => {
+            const scriptOverride = getScriptOverrides()?.character?.scenario;
+            if (typeof scriptOverride === 'string') return scriptOverride;
             if (groupCardsLazy) return groupCardsLazy.scenario;
             if (!character) return '';
             const scenarioText = chat_metadata.scenario || character.scenario || '';
             return baseChatReplace(scenarioText.trim());
         },
         mesExamples: () => {
+            const scriptOverride = getScriptOverrides()?.character?.mes_example;
+            if (typeof scriptOverride === 'string') return scriptOverride;
             if (groupCardsLazy) return groupCardsLazy.mesExamples;
             if (!character) return '';
             const exampleDialog = chat_metadata.mes_example || character.mes_example || '';
@@ -4461,6 +4476,9 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
         await sendMessageAsUser(oai_settings.send_if_empty.trim(), messageBias);
     }
 
+    // Discard any leftover transient script overrides from a previous run
+    clearScriptOverrides();
+
     let {
         description,
         personality,
@@ -4638,6 +4656,15 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
     };
     const { worldInfoString, worldInfoBefore, worldInfoAfter, worldInfoExamples, worldInfoDepth, outletEntries } = await getWorldInfoPrompt(chatForWI, this_max_context, dryRun, globalScanData);
     setExtensionPrompt(inject_ids.QUIET_PROMPT, '', extension_prompt_types.IN_PROMPT, 0, true);
+
+    // Run dedicated JavaScript scripts (sandboxed, keyword-triggered, separate from lorebooks)
+    await runScriptsForGeneration({ isDryRun: dryRun });
+
+    // Advanced scripts may have overridden character fields for this generation only
+    if (getScriptOverrides()) {
+        ({ description, personality, scenario, mesExamples, creatorNotes } = getCharacterCardFields());
+        mesExamplesArray = parseMesExamples(mesExamples, isInstruct);
+    }
 
     // Add message example WI
     for (const example of worldInfoExamples) {
@@ -5331,6 +5358,8 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
      * @throws {Error|object} Error with message text, or Error with response JSON (OAI/Horde), or the actual response JSON (novel|textgenerationwebui|kobold)
      */
     async function finishGenerating() {
+        // Transient script overrides have been consumed into the prompt by now
+        clearScriptOverrides();
         if (power_user.console_log_prompts) {
             console.log(generate_data.prompt);
         }

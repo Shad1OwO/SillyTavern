@@ -20,6 +20,7 @@ export const USER_DIRECTORY_TEMPLATE = Object.freeze({
     thumbnailsAvatar: 'thumbnails/avatar',
     thumbnailsPersona: 'thumbnails/persona',
     worlds: 'worlds',
+    scripts: 'scripts',
     user: 'user',
     avatars: 'User Avatars',
     userImages: 'user/images',

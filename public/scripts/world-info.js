@@ -1,6 +1,6 @@
 import { Fuse } from '../lib.js';
 
-import { saveSettings, substituteParams, getRequestHeaders, chat_metadata, this_chid, characters, saveCharacterDebounced, menu_type, eventSource, event_types, getExtensionPromptByName, saveMetadata, getCurrentChatId, extension_prompt_roles, create_save, createOrEditCharacter, name1, getOneCharacter, select_selected_character } from '../script.js';
+import { saveSettings, substituteParams, getRequestHeaders, chat_metadata, this_chid, characters, saveCharacterDebounced, menu_type, eventSource, event_types, getExtensionPromptByName, saveMetadata, getCurrentChatId, extension_prompt_roles, create_save, createOrEditCharacter, name1, getOneCharacter, select_selected_character, getCharacterCardFields } from '../script.js';
 import { download, debounce, initScrollHeight, resetScrollHeight, parseJsonFile, extractDataFromPng, getFileBuffer, getCharaFilename, getSortableDelay, escapeRegex, PAGINATION_TEMPLATE, navigation_option, waitUntilCondition, isTrueBoolean, setValueByPath, flashHighlight, select2ModifyOptions, getSelect2OptionId, dynamicSelect2DataViaAjax, highlightRegex, select2ChoiceClickSubscribe, isFalseBoolean, getSanitizedFilename, checkOverwriteExistingData, getStringHash, parseStringArray, cancelDebounce, findChar, onlyUnique, equalsIgnoreCaseAndAccents, uuidv4, normalizeArray, getUniqueName, logSlashCommandWarn, addLongPressEvent, escapeHtml, setInfoBlock, clearInfoBlock } from './utils.js';
 import { extension_settings, getContext } from './extensions.js';
 import { NOTE_MODULE_NAME, metadata_keys, shouldWIAddPrompt } from './authors-note.js';
@@ -23,6 +23,7 @@ import { renderTemplateAsync } from './templates.js';
 import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { getOrCreatePersonaDescriptor, setPersonaDescription, user_avatar } from './personas.js';
+import { runAdvancedScripts } from './scripts-sandbox.js';
 
 export const world_info_insertion_strategy = {
     evenly: 0,
@@ -4114,6 +4115,8 @@ export const newWorldInfoEntryDefinition = {
     group: { default: '', type: 'string' },
     groupOverride: { default: false, type: 'boolean' },
     groupWeight: { default: DEFAULT_WEIGHT, type: 'number' },
+    useInsertionOrder: { default: false, type: 'boolean' },
+    advancedScript: { default: false, type: 'boolean' },
     scanDepth: { default: null, type: 'number?' },
     caseSensitive: { default: null, type: 'boolean?' },
     matchWholeWords: { default: null, type: 'boolean?' },
@@ -4703,6 +4706,41 @@ function parseDecorators(content) {
 }
 
 /**
+ * Builds the plain context object passed to advanced scripts.
+ * Values are the resolved (macro-substituted) character fields, so scripts
+ * append to exactly what the model would otherwise see.
+ * @returns {object} Script context
+ */
+export function buildScriptContext() {
+    const context = getContext();
+    const fields = getCharacterCardFields();
+    const messages = Array.isArray(context.chat) ? context.chat : [];
+    return {
+        character: {
+            name: String(context.name2 ?? ''),
+            description: String(fields.description ?? ''),
+            personality: String(fields.personality ?? ''),
+            scenario: String(fields.scenario ?? ''),
+            mes_example: String(fields.mesExamples ?? ''),
+            creator_notes: String(fields.creatorNotes ?? ''),
+        },
+        persona: {
+            name: String(name1 ?? ''),
+            description: String(power_user.persona_description ?? ''),
+        },
+        chat: {
+            length: messages.length,
+            messages: messages.slice(-30).map(m => ({
+                role: m.is_user ? 'user' : (m.is_system ? 'system' : 'assistant'),
+                name: String(m.name ?? ''),
+                content: String(m.mes ?? ''),
+            })),
+        },
+        variables: structuredClone(chat_metadata.scriptVariables ?? {}),
+    };
+}
+
+/**
  * Performs a scan on the chat and returns the world info activated.
  * @param {string[]} chat The chat messages to scan, in reverse order.
  * @param {number} maxContext The maximum context size of the generation.
@@ -5060,10 +5098,13 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             }
 
             // Substitute macros inline, for both this checking and also future processing
-            entry.content = substituteParams(entry.content);
-            newContent += `${entry.content}\n`;
+            // Advanced scripts run code instead of injecting text: no macro substitution, no budget cost
+            if (!entry.advancedScript) {
+                entry.content = substituteParams(entry.content);
+                newContent += `${entry.content}\n`;
+            }
 
-            if (!entry.ignoreBudget && (textToScanTokens + (await getTokenCountAsync(newContent))) >= budget) {
+            if (!entry.ignoreBudget && !entry.advancedScript && (textToScanTokens + (await getTokenCountAsync(newContent))) >= budget) {
                 if (!token_budget_overflowed) {
                     console.debug('[WI] --- BUDGET OVERFLOW CHECK ---');
                     if (world_info_overflow_alert) {
@@ -5142,6 +5183,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
         scanState = nextScanState;
         if (scanState) {
             const text = successfulNewEntriesForRecursion
+                .filter(x => !x.advancedScript)
                 .map(x => x.content).join('\n');
             if (text) {
                 buffer.addRecurse(text);
@@ -5191,6 +5233,25 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
         token_budget_overflowed = args.budget.overflowed;
     }
 
+    // Run JanitorAI-style Advanced Scripts among the activated entries.
+    // They mutate a sandboxed context instead of injecting text into the prompt.
+    const activatedScriptEntries = [...allActivatedEntries.values()].filter(x => x.advancedScript).sort(sortFn);
+    if (activatedScriptEntries.length) {
+        const scriptResult = await runAdvancedScripts(activatedScriptEntries, buildScriptContext(), { isDryRun });
+        if (scriptResult.variables !== null && !isDryRun) {
+            chat_metadata.scriptVariables = scriptResult.variables;
+            saveMetadata();
+        }
+        for (const result of scriptResult.results) {
+            if (!result.ok) {
+                console.warn(`[Scripts] Entry ${result.uid} from '${result.world}' failed: ${result.error}`);
+                if (!isDryRun) toastr.error(t`Advanced script failed: ${result.error}`, t`Scripts`);
+            } else {
+                console.debug(`[Scripts] Entry ${result.uid} from '${result.world}' executed in ${result.ms}ms`, result.logs);
+            }
+        }
+    }
+
     console.debug('[WI] --- BUILDING PROMPT ---');
 
     // Forward-sorted list of entries for joining
@@ -5206,6 +5267,10 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     // Appends from insertion order 999 to 1. Use unshift for this purpose
     // TODO (kingbri): Change to use WI Anchor positioning instead of separate top/bottom arrays
     [...allActivatedEntries.values()].sort(sortFn).forEach((entry) => {
+        // Advanced scripts apply context overrides, not prompt text
+        if (entry.advancedScript) {
+            return;
+        }
         const regexDepth = entry.position === world_info_position.atDepth ? (entry.depth ?? DEFAULT_DEPTH) : null;
         const content = getRegexedString(entry.content, regex_placement.WORLD_INFO, { depth: regexDepth, isMarkdown: false, isPrompt: true });
 
@@ -5453,6 +5518,14 @@ function filterByInclusionGroups(newEntries, allActivatedEntries, buffer, scanSt
             continue;
         }
 
+        // Deterministic "use insertion order" mode: the highest Order wins, no randomness
+        if (group.some(x => x.useInsertionOrder)) {
+            const ordered = [...group].sort(sortFn);
+            console.debug(`[WI] Entry ${ordered[0].uid}`, `activated as insertion-order winner from inclusion group '${key}'`, ordered[0]);
+            removeAllBut(group, ordered[0]);
+            continue;
+        }
+
         // Do weighted random using entry's weight
         const totalWeight = group.reduce((acc, item) => acc + (item.groupWeight ?? DEFAULT_WEIGHT), 0);
         const rollValue = Math.random() * totalWeight;
@@ -5653,6 +5726,8 @@ export function convertCharacterBook(characterBook) {
             group: entry.extensions?.group ?? '',
             groupOverride: entry.extensions?.group_override ?? false,
             groupWeight: entry.extensions?.group_weight ?? DEFAULT_WEIGHT,
+            useInsertionOrder: entry.extensions?.use_insertion_order ?? false,
+            advancedScript: entry.extensions?.advanced_script ?? false,
             scanDepth: entry.extensions?.scan_depth ?? null,
             caseSensitive: entry.extensions?.case_sensitive ?? null,
             matchWholeWords: entry.extensions?.match_whole_words ?? null,
@@ -5672,6 +5747,86 @@ export function convertCharacterBook(characterBook) {
             extensions: entry.extensions ?? {},
             triggers: entry.extensions?.triggers || [],
             ignoreBudget: entry.extensions?.ignore_budget ?? false,
+        };
+    });
+
+    return result;
+}
+
+/**
+ * Converts a JanitorAI-style script/lorebook (or a bare entries array, including
+ * SillyTavern entries pasted from the Source Code view) into ST world info format.
+ * JAI "priority" (lower = more important) is mapped to ST "order" (higher = first).
+ * @param {object|any[]} input JAI script data or entries array
+ * @returns {object} ST-format world info data
+ */
+export function convertJanitorScript(input) {
+    const entries = Array.isArray(input) ? input : (Array.isArray(input?.entries) ? input.entries : []);
+    const result = { entries: {} };
+
+    const toStringArray = (value) => {
+        if (Array.isArray(value)) return value.map(x => String(x)).filter(x => x.length > 0);
+        if (typeof value === 'string' && value.trim()) return value.split(',').map(x => x.trim()).filter(x => x.length > 0);
+        return [];
+    };
+    const toNumber = (value, fallback) => {
+        const num = Number(value);
+        return Number.isFinite(num) ? num : fallback;
+    };
+
+    entries.forEach((entry, index) => {
+        if (!entry || typeof entry !== 'object') {
+            return;
+        }
+
+        const uid = Number.isInteger(entry.id) ? entry.id : index;
+        const extensions = (entry.extensions && typeof entry.extensions === 'object') ? entry.extensions : {};
+        const priority = Number(entry.priority);
+        const insertionOrder = Number(entry.insertion_order);
+        const order = Number.isFinite(priority) ? Math.max(0, 1000 - (priority - 1) * 10)
+            : Number.isFinite(insertionOrder) ? insertionOrder
+                : toNumber(entry.order, 100);
+        const minMessages = toNumber(entry.minMessages ?? entry.min_messages ?? extensions.min_messages, 0);
+        const probability = Math.min(100, Math.max(0, toNumber(entry.probability, 100)));
+        const groupWeight = Math.max(0, toNumber(entry.groupWeight ?? entry.group_weight ?? extensions.group_weight, DEFAULT_WEIGHT));
+
+        // Preserve unmapped source fields for round-tripping
+        const knownFields = new Set(['id', 'keys', 'key', 'secondary_keys', 'keysecondary', 'comment', 'name', 'content', 'constant', 'activationMode', 'enabled', 'priority', 'insertion_order', 'order', 'probability', 'useProbability', 'use_probability', 'minMessages', 'min_messages', 'inclusionGroupRaw', 'group', 'groupWeight', 'group_weight', 'prioritizeInclusion', 'prioritize_inclusion', 'useInsertionOrder', 'use_insertion_order', 'prioritizeByMatchedKeys', 'use_group_scoring', 'caseSensitive', 'matchWholeWords', 'selective', 'selectiveLogic', 'selective_logic', 'scanDepth', 'depth', 'advancedScript', 'extensions']);
+        const source = {};
+        for (const [key, value] of Object.entries(entry)) {
+            if (!knownFields.has(key)) {
+                source[key] = value;
+            }
+        }
+
+        result.entries[uid] = {
+            ...newWorldInfoEntryTemplate,
+            uid,
+            key: toStringArray(entry.keys ?? entry.key),
+            keysecondary: toStringArray(entry.secondary_keys ?? entry.keysecondary),
+            comment: String(entry.comment || entry.name || ''),
+            content: String(entry.content ?? ''),
+            constant: Boolean(entry.constant) || entry.activationMode === 'constant',
+            vectorized: entry.activationMode === 'vectorized',
+            selective: entry.selective ?? true,
+            selectiveLogic: toNumber(entry.selectiveLogic ?? entry.selective_logic ?? extensions.selectiveLogic, world_info_logic.AND_ANY),
+            disable: entry.enabled === false,
+            addMemo: Boolean(entry.comment || entry.name),
+            displayIndex: index,
+            order,
+            probability,
+            useProbability: entry.useProbability ?? entry.use_probability ?? extensions.useProbability ?? true,
+            delay: minMessages > 0 ? minMessages : (extensions.delay ?? null),
+            group: String(entry.inclusionGroupRaw ?? entry.group ?? extensions.group ?? ''),
+            groupWeight,
+            groupOverride: Boolean(entry.prioritizeInclusion ?? entry.prioritize_inclusion ?? extensions.group_override),
+            useInsertionOrder: Boolean(entry.useInsertionOrder ?? entry.use_insertion_order ?? extensions.use_insertion_order),
+            useGroupScoring: entry.prioritizeByMatchedKeys ?? entry.use_group_scoring ?? extensions.use_group_scoring ?? null,
+            caseSensitive: entry.caseSensitive ?? extensions.case_sensitive ?? null,
+            matchWholeWords: entry.matchWholeWords ?? extensions.match_whole_words ?? null,
+            scanDepth: entry.scanDepth ?? entry.depth ?? extensions.scan_depth ?? null,
+            advancedScript: Boolean(entry.advancedScript ?? extensions.advanced_script),
+            extensions: { ...extensions, janitorai_source: source },
         };
     });
 
@@ -5940,6 +6095,12 @@ export async function importWorldInfo(file) {
         if (jsonData.type === 'risu') {
             console.log('Converting Risu Lorebook');
             formData.append('convertedData', JSON.stringify(convertRisuLorebook(jsonData)));
+        }
+
+        // Convert JanitorAI-style scripts, character books, and bare entries arrays
+        if (!formData.has('convertedData') && (Array.isArray(jsonData) || Array.isArray(jsonData?.entries))) {
+            console.log('Converting entries-array lorebook (JanitorAI/character book style)');
+            formData.append('convertedData', JSON.stringify(convertJanitorScript(jsonData)));
         }
     } catch (error) {
         console.error('Error parsing world info file:', error);

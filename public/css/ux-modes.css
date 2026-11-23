@@ -152,13 +152,8 @@ body.ux-sidebar .drawer-content .inline-drawer-header {
 
 /* ---------- Search everywhere ---------- */
 
-#ux_search_button {
-    display: none;
-}
-
-body.ux-enhanced #ux_search_button,
-body.ux-sidebar #ux_search_button {
-    display: flex;
+#ux_settings_search_button {
+    margin-top: 6px;
 }
 
 .uxSearch {

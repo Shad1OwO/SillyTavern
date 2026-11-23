@@ -50,6 +50,17 @@
     padding: 0;
 }
 
+/* Backgrounds embedded inside User Settings (no longer a top bar drawer) */
+.bg-embedded {
+    display: flex;
+    position: relative;
+    height: 65vh;
+    max-height: 65vh;
+    overflow: hidden;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 8px;
+}
+
 #bg-header-fixed {
     flex-shrink: 0;
     padding: 5px;

@@ -4669,7 +4669,138 @@
                 </div>
             </div>
         </div>
-        <div id="WI-SP-button" class="drawer">
+        <div id="Scripts-SP-button" class="drawer">
+    <div class="drawer-toggle drawer-header">
+        <div id="ScriptsDrawerIcon" class="drawer-icon fa-solid fa-code fa-fw closedIcon" title="Scripts" data-i18n="[title]Scripts"></div>
+    </div>
+    <div id="ScriptsPanel" class="drawer-content closedDrawer">
+        <div class="flex-container alignitemscenter gap10px">
+            <h3 class="margin0">
+                <span data-i18n="Scripts">Scripts</span>
+                <a href="https://help.janitorai.com/en/article/what-are-scripts-a-beginner-friendly-overview-1s89w2x/" class="notes-link" target="_blank">
+                    <span class="fa-solid fa-circle-question note-link-span"></span>
+                </a>
+            </h3>
+            <div class="flex1"></div>
+            <div id="scripts_refresh" class="menu_button fa-solid fa-refresh" title="Refresh list" data-i18n="[title]Refresh list"></div>
+        </div>
+        <small class="opacity50p" data-i18n="Dedicated JavaScript scripts. They run in an isolated sandbox when their keywords trigger, once per generation. Lorebooks are managed in World Info.">
+            Dedicated JavaScript scripts. They run in an isolated sandbox when their keywords trigger, once per generation. Lorebooks are managed in World Info.
+        </small>
+        <div id="scripts_toolbar" class="flex-container gap10px margin5">
+            <div id="scripts_create" class="menu_button menu_button_icon fa-solid fa-plus" data-i18n="Create Script">Create Script</div>
+            <div id="scripts_import" class="menu_button menu_button_icon fa-solid fa-file-import" data-i18n="Import">Import</div>
+            <input type="file" id="scripts_import_file" accept=".js,.json,application/json,text/javascript" multiple hidden>
+        </div>
+        <div id="scripts_list" class="flex-container flexFlowColumn gap5px"></div>
+        <div id="script_editor" class="displayNone">
+            <hr>
+            <div class="flex-container alignitemscenter gap10px">
+                <div id="script_back" class="menu_button fa-solid fa-arrow-left" title="Back to script list" data-i18n="[title]Back to script list"></div>
+                <b class="flex1" data-i18n="Edit Script">Edit Script</b>
+                <div id="script_source_toggle" class="menu_button fa-solid fa-code" title="Source Code (JSON)" data-i18n="[title]Source Code (JSON)"></div>
+                <div id="script_export" class="menu_button fa-solid fa-file-export" title="Export script" data-i18n="[title]Export script"></div>
+            </div>
+            <div class="flex-container flexFlowColumn gap5px margin5">
+                <small data-i18n="Script Name">Script Name</small>
+                <input id="script_name" type="text" class="text_pole" maxlength="100" placeholder="My Script" data-i18n="[placeholder]My Script">
+                <small data-i18n="Keys (comma-separated wake-up words; or enable Constant to always run)">Keys (comma-separated wake-up words; or enable Constant to always run)</small>
+                <input id="script_keys" type="text" class="text_pole" placeholder="coffee, cafe, latte" data-i18n="[placeholder]coffee, cafe, latte">
+                <small data-i18n="Secondary Keys (optional)">Secondary Keys (optional)</small>
+                <div class="flex-container gap5px">
+                    <input id="script_keysecondary" type="text" class="text_pole flex1" placeholder="headphones, private" data-i18n="[placeholder]headphones, private">
+                    <select id="script_logic" class="text_pole widthNatural">
+                        <option value="0" data-i18n="AND ANY">AND ANY</option>
+                        <option value="3" data-i18n="AND ALL">AND ALL</option>
+                        <option value="2" data-i18n="NOT ANY">NOT ANY</option>
+                        <option value="1" data-i18n="NOT ALL">NOT ALL</option>
+                    </select>
+                </div>
+                <small data-i18n="Script code (JavaScript, ES5 style recommended)">Script code (JavaScript, ES5 style recommended)</small>
+                <textarea id="script_code" class="text_pole textarea_compact monospace" rows="12" spellcheck="false"></textarea>
+                <small class="opacity50p" data-i18n="Mutate context.character.personality / scenario / description etc. Changes last for this message only. context.chat and context.persona are read-only; context.variables persists per chat.">
+                    Mutate context.character.personality / scenario / description etc. Changes last for this message only. context.chat and context.persona are read-only; context.variables persists per chat.
+                </small>
+                <div class="flex-container gap10px">
+                    <div id="script_testrun" class="menu_button menu_button_icon fa-solid fa-play" data-i18n="Test Run">Test Run</div>
+                </div>
+                <pre id="script_testresult" class="monospace opacity50p whiteSpacePreWrap"></pre>
+                <div class="flex-container gap10px flexWrap">
+                    <div class="flex-container flexFlowColumn">
+                        <small data-i18n="Probability %">Probability %</small>
+                        <input id="script_probability" type="number" class="text_pole widthNatural" min="0" max="100" step="1">
+                    </div>
+                    <div class="flex-container flexFlowColumn">
+                        <small data-i18n="Min Messages">Min Messages</small>
+                        <input id="script_minmessages" type="number" class="text_pole widthNatural" min="0" step="1">
+                    </div>
+                    <div class="flex-container flexFlowColumn">
+                        <small data-i18n="Scan Depth (blank = 2)">Scan Depth (blank = 2)</small>
+                        <input id="script_scandepth" type="number" class="text_pole widthNatural" min="0" step="1">
+                    </div>
+                    <div class="flex-container flexFlowColumn">
+                        <small data-i18n="Order (higher = first)">Order (higher = first)</small>
+                        <input id="script_order" type="number" class="text_pole widthNatural" step="1">
+                    </div>
+                    <div class="flex-container flexFlowColumn">
+                        <small data-i18n="Group Weight">Group Weight</small>
+                        <input id="script_groupweight" type="number" class="text_pole widthNatural" min="0" step="1">
+                    </div>
+                </div>
+                <small data-i18n="Group Label(s) (comma-separated; only one script per group runs)">Group Label(s) (comma-separated; only one script per group runs)</small>
+                <input id="script_group" type="text" class="text_pole" placeholder="cafe_vibes" data-i18n="[placeholder]cafe_vibes">
+                <div class="flex-container flexFlowColumn gap5px">
+                    <label class="checkbox_label" for="script_use_probability">
+                        <input id="script_use_probability" type="checkbox">
+                        <small data-i18n="Use Probability (rerolls every message)">Use Probability (rerolls every message)</small>
+                    </label>
+                    <label class="checkbox_label" for="script_constant">
+                        <input id="script_constant" type="checkbox">
+                        <small data-i18n="Constant (always runs, no keys needed)">Constant (always runs, no keys needed)</small>
+                    </label>
+                    <label class="checkbox_label" for="script_useinsertionorder">
+                        <input id="script_useinsertionorder" type="checkbox">
+                        <small data-i18n="Group: Use insertion order (highest Order wins, no randomness)">Group: Use insertion order (highest Order wins, no randomness)</small>
+                    </label>
+                    <label class="checkbox_label" for="script_groupscoring">
+                        <input id="script_groupscoring" type="checkbox">
+                        <small data-i18n="Group: Prioritize by number of matched keys">Group: Prioritize by number of matched keys</small>
+                    </label>
+                    <label class="checkbox_label" for="script_groupoverride">
+                        <input id="script_groupoverride" type="checkbox">
+                        <small data-i18n="Group: Prioritize Inclusion (always wins its group)">Group: Prioritize Inclusion (always wins its group)</small>
+                    </label>
+                    <label class="checkbox_label" for="script_casesensitive">
+                        <input id="script_casesensitive" type="checkbox">
+                        <small data-i18n="Case Sensitive">Case Sensitive</small>
+                    </label>
+                    <label class="checkbox_label" for="script_wholewords">
+                        <input id="script_wholewords" type="checkbox">
+                        <small data-i18n="Match Whole Words">Match Whole Words</small>
+                    </label>
+                </div>
+                <div class="flex-container gap10px">
+                    <div id="script_save" class="menu_button menu_button_icon fa-solid fa-check" data-i18n="Save Script">Save Script</div>
+                    <div id="script_cancel" class="menu_button menu_button_icon fa-solid fa-times" data-i18n="Cancel">Cancel</div>
+                </div>
+            </div>
+        </div>
+        <div id="script_source_view" class="displayNone">
+            <hr>
+            <b data-i18n="Source Code (JSON)">Source Code (JSON)</b>
+            <small class="opacity50p" data-i18n="Edit the script as JSON, or paste a JanitorAI Advanced (Script) entry, then Apply.">
+                Edit the script as JSON, or paste a JanitorAI Advanced (Script) entry, then Apply.
+            </small>
+            <textarea id="script_source_text" class="text_pole textarea_compact monospace" rows="14" spellcheck="false"></textarea>
+            <div class="flex-container gap10px">
+                <div id="script_source_apply" class="menu_button menu_button_icon fa-solid fa-check" data-i18n="Apply">Apply</div>
+                <div id="script_source_copy" class="menu_button menu_button_icon fa-solid fa-copy" data-i18n="Copy">Copy</div>
+                <div id="script_source_close" class="menu_button menu_button_icon fa-solid fa-times" data-i18n="Close">Close</div>
+            </div>
+        </div>
+    </div>
+</div>
+<div id="WI-SP-button" class="drawer">
             <div class="drawer-toggle drawer-header">
                 <div id="WIDrawerIcon" class="drawer-icon fa-solid fa-book-atlas fa-fw closedIcon " title="World Info" data-i18n="[title]World Info"></div>
             </div>
@@ -5654,13 +5785,13 @@
                         </div>
                     </div>
                 </div>
-            </div>
-        </div>
-        <div id="backgrounds-button" class="drawer">
-            <div id="backgrounds-drawer-toggle" class="drawer-toggle drawer-header" title="Change Background Image" data-i18n="[title]Change Background Image">
-                <div class="drawer-icon fa-solid fa-panorama fa-fw closedIcon"></div>
-            </div>
-            <div id="Backgrounds" class="drawer-content closedDrawer bg-drawer-layout">
+            <div id="bg_settings_section" class="inline-drawer wide100p">
+                    <div class="inline-drawer-toggle inline-drawer-header">
+                        <b><span data-i18n="Backgrounds">Backgrounds</span></b>
+                        <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
+                    </div>
+                    <div class="inline-drawer-content">
+                        <div id="Backgrounds" class="bg-drawer-layout bg-embedded">
                 <div id="bg-header-fixed">
                     <div class="bg-header-row-1">
                         <h3 class="margin0">
@@ -5752,6 +5883,9 @@
                     <i class="fa-solid fa-chevron-up" aria-hidden="true"></i>
                 </button>
             </div>
+                    </div>
+                </div>
+                </div>
         </div>
         <div id="extensions-settings-button" class="drawer">
             <div class="drawer-toggle">
