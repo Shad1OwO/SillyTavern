@@ -237,3 +237,367 @@ test.describe('Capture', () => {
         expect(result.same).toBe(true);
     });
 });
+
+/** localStorage key holding the user's own API settings while a test runs. */
+const ORIGINAL_API_KEY = 'lbi_test_original_api';
+const TEST_CHARACTER = 'lbi_test';
+
+/**
+ * Fake AI backend state for one page.
+ * @typedef {{ bodies: any[], replies: string[], fail: number }} FakeApi
+ */
+
+/**
+ * Creates a temporary character, switches to Chat Completion and fakes the AI reply with
+ * request interception. The user's API settings are kept in localStorage first.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<FakeApi>}
+ */
+async function setupChat(page) {
+    /** @type {FakeApi} */
+    const api = { bodies: [], replies: [], fail: 0 };
+    await page.route('**/api/backends/chat-completions/status', route => route.fulfill({ json: { data: [{ id: 'gpt-4o' }] } }));
+    await page.route('**/api/backends/chat-completions/generate', async route => {
+        const body = route.request().postDataJSON();
+        api.bodies.push(body);
+        if (api.fail > 0) {
+            api.fail--;
+            return route.fulfill({ status: 500, json: { error: { message: 'Fake failure' } } });
+        }
+        const text = api.replies.shift() ?? 'Fake reply';
+        if (body.stream) {
+            const chunk = JSON.stringify({ choices: [{ index: 0, delta: { content: text } }] });
+            return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream' }, body: `data: ${chunk}\n\ndata: [DONE]\n\n` });
+        }
+        return route.fulfill({ json: { choices: [{ index: 0, message: { role: 'assistant', content: text } }] } });
+    });
+    await page.evaluate(async ({ key, avatarName }) => {
+        const st = await import('./script.js');
+        const { oai_settings } = await import('./scripts/openai.js');
+        // @ts-ignore
+        window.__st = st;
+        if (!localStorage.getItem(key)) {
+            localStorage.setItem(key, JSON.stringify({ main_api: st.main_api, source: oai_settings.chat_completion_source, stream: oai_settings.stream_openai }));
+        }
+        const headers = st.getRequestHeaders();
+        await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: `${avatarName}.png`, delete_chats: true }) });
+        const form = new FormData();
+        form.append('ch_name', 'LBI Test');
+        form.append('first_mes', 'Hello from the test character.');
+        form.append('file_name', avatarName);
+        const formHeaders = st.getRequestHeaders();
+        delete formHeaders['Content-Type'];
+        await fetch('/api/characters/create', { method: 'POST', headers: formHeaders, body: form });
+        await st.getCharacters();
+        await st.selectCharacterById(st.characters.findIndex(c => c.avatar === `${avatarName}.png`));
+        $('#main_api').val('openai').trigger('change');
+        $('#chat_completion_source').val('openai').trigger('change');
+        oai_settings.stream_openai = false;
+    }, { key: ORIGINAL_API_KEY, avatarName: TEST_CHARACTER });
+    await page.waitForFunction(() => {
+        // @ts-ignore
+        const st = window.__st;
+        if (st.online_status === 'no_connection') st.setOnlineStatus('gpt-4o');
+        return st.online_status !== 'no_connection';
+    });
+    return api;
+}
+
+/**
+ * Deletes the temporary character with its chats and restores the user's API settings.
+ * @param {import('@playwright/test').Page} page
+ */
+async function teardownChat(page) {
+    await page.evaluate(async ({ key, avatarName }) => {
+        const st = await import('./script.js');
+        const { oai_settings } = await import('./scripts/openai.js');
+        const saved = localStorage.getItem(key);
+        if (saved) {
+            const original = JSON.parse(saved);
+            oai_settings.stream_openai = original.stream;
+            $('#chat_completion_source').val(original.source).trigger('change');
+            $('#main_api').val(original.main_api).trigger('change');
+        }
+        await fetch('/api/characters/delete', { method: 'POST', headers: st.getRequestHeaders(), body: JSON.stringify({ avatar_url: `${avatarName}.png`, delete_chats: true }) });
+        await st.saveSettings();
+        localStorage.removeItem(key);
+    }, { key: ORIGINAL_API_KEY, avatarName: TEST_CHARACTER });
+}
+
+/**
+ * Waits until no generation is running and the chat has at least `minLength` messages.
+ * @param {import('@playwright/test').Page} page
+ * @param {number} minLength
+ */
+async function waitIdle(page, minLength = 0) {
+    await page.waitForFunction((n) => {
+        // @ts-ignore
+        const st = window.__st;
+        return st.chat.length >= n && !st.is_send_press && $('#mes_stop').is(':hidden');
+    }, minLength, { timeout: 60000 });
+}
+
+/**
+ * Sends a user message and waits for the reply.
+ * @param {import('@playwright/test').Page} page
+ * @param {string} text
+ */
+async function send(page, text) {
+    // @ts-ignore
+    const before = await page.evaluate(() => window.__st.chat.length);
+    await page.fill('#send_textarea', text);
+    await page.click('#send_but');
+    await waitIdle(page, before + 2);
+}
+
+/**
+ * Swipes the last message and waits until the swipe (and any generation it starts) has finished.
+ * @param {import('@playwright/test').Page} page
+ * @param {'left'|'right'} direction
+ */
+async function swipeAndWait(page, direction) {
+    // @ts-ignore
+    const before = await page.evaluate(() => ({ id: window.__st.chat.at(-1).swipe_id ?? 0, count: window.__st.chat.at(-1).swipes?.length ?? 1 }));
+    // @ts-ignore
+    await page.evaluate(d => window.__st.swipe(null, d), direction);
+    const target = direction === 'right' ? before.id + 1 : before.id - 1;
+    await page.waitForFunction((n) => {
+        // @ts-ignore
+        const message = window.__st.chat.at(-1);
+        return message.swipe_id === n && message.mes && message.swipes?.[n] && !window.__st.is_send_press && $('#mes_stop').is(':hidden');
+    }, target, { timeout: 60000 });
+}
+
+/**
+ * The current chat's log, reduced to the test lorebook.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<any[]>}
+ */
+async function chatLog(page) {
+    return page.evaluate(async (book) => {
+        const { getChatLog } = await import('./scripts/lorebook-inspector/index.js');
+        /** @param {any} record */
+        const slim = record => ({
+            trigger: record.trigger,
+            replyTo: record.replyTo,
+            entries: record.entries.filter(e => e.world === book).map(e => ({ title: e.title, keys: e.keys, inPrompt: e.inPrompt, content: e.content })),
+        });
+        return getChatLog().map(item => item.kind === 'message'
+            ? { kind: item.kind, messageId: item.messageId, records: item.records ? item.records.map(slim) : null }
+            : { kind: item.kind, afterMessage: item.afterMessage, record: slim(item.record) });
+    }, BOOK);
+}
+
+/**
+ * @param {any[]} log
+ * @returns {any[]} Items that carry a record
+ */
+function withRecords(log) {
+    return log.filter(item => item.kind !== 'message' || item.records);
+}
+
+/**
+ * @param {any} record
+ * @returns {string[]}
+ */
+function recordTitles(record) {
+    return record.entries.map(e => e.title).sort();
+}
+
+/**
+ * Titles and keys of the test lorebook in a stored record list.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<{ swipeId: number, current: string[], first: string[], second: string[] }>}
+ */
+async function swipeRecords(page) {
+    return page.evaluate((book) => {
+        // @ts-ignore
+        const message = window.__st.chat[2];
+        /** @param {any} list */
+        const pick = list => (list ?? [])[0]?.entries.filter(e => e.world === book).map(e => `${e.title}:${e.keys.join(',')}`).sort();
+        return {
+            swipeId: message.swipe_id,
+            current: pick(message.extra?.lorebook_inspector),
+            first: pick(message.swipe_info?.[0]?.extra?.lorebook_inspector),
+            second: pick(message.swipe_info?.[1]?.extra?.lorebook_inspector),
+        };
+    }, BOOK);
+}
+
+test.describe('Per chat log', () => {
+    /** @type {FakeApi} */
+    let api;
+    test.beforeEach(async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await setupBook(page);
+        api = await setupChat(page);
+    });
+    test.afterEach(async ({ page }) => {
+        await teardownChat(page).catch(() => { });
+        await teardownBook(page).catch(() => { });
+    });
+
+    test('new chat is empty', async ({ page }) => {
+        expect(withRecords(await chatLog(page))).toEqual([]);
+    });
+
+    test('records follow each message', async ({ page }) => {
+        await send(page, 'I saw a cat');
+        await send(page, 'mango and storm');
+        const log = await chatLog(page);
+        const reply1 = log.find(item => item.messageId === 2);
+        const reply2 = log.find(item => item.messageId === 4);
+        expect(recordTitles(reply1.records[0])).toEqual(['Animals', 'World rules']);
+        expect(reply1.records[0].entries.find(e => e.title === 'Animals').keys).toEqual(['cat']);
+        expect(reply1.records[0].replyTo).toBe('I saw a cat');
+        expect(recordTitles(reply2.records[0])).toEqual(['Fruits', 'Weather', 'World rules']);
+        for (const reply of [reply1, reply2]) {
+            for (const entry of reply.records[0].entries) {
+                expect(entry.inPrompt).toBe(true);
+            }
+        }
+        const secondRequest = JSON.stringify(api.bodies.at(-1));
+        for (const entry of reply2.records[0].entries) {
+            expect(secondRequest).toContain(entry.content);
+        }
+        // Newest message first
+        expect(log.findIndex(item => item.messageId === 4)).toBeLessThan(log.findIndex(item => item.messageId === 2));
+    });
+
+    test('two chats stay separate', async ({ page }) => {
+        await send(page, 'a cat');
+        // @ts-ignore
+        const chatA = await page.evaluate(() => window.__st.getCurrentChatId());
+        const logA = await chatLog(page);
+        // @ts-ignore
+        await page.evaluate(() => window.__st.doNewChat());
+        await waitIdle(page, 1);
+        expect(withRecords(await chatLog(page))).toEqual([]);
+        await send(page, 'rain');
+        const replyB = withRecords(await chatLog(page));
+        expect(replyB).toHaveLength(1);
+        expect(recordTitles(replyB[0].records[0])).toEqual(['Weather', 'World rules']);
+        // @ts-ignore
+        await page.evaluate(id => window.__st.openCharacterChat(id), chatA);
+        await waitIdle(page, 3);
+        expect(await chatLog(page)).toEqual(logA);
+    });
+
+    test('survives reload', async ({ page }) => {
+        await send(page, 'a cat');
+        const before = await chatLog(page);
+        await testSetup.awaitST({ page });
+        await page.evaluate(async (avatarName) => {
+            const st = await import('./script.js');
+            // @ts-ignore
+            window.__st = st;
+            const index = st.characters.findIndex(c => c.avatar === `${avatarName}.png`);
+            if (String(st.this_chid) !== String(index)) await st.selectCharacterById(index);
+        }, TEST_CHARACTER);
+        await waitIdle(page, 3);
+        expect(await chatLog(page)).toEqual(before);
+    });
+
+    test('swipes keep their own record', async ({ page }) => {
+        await send(page, 'a dog');
+        await page.evaluate(async () => {
+            // @ts-ignore
+            const st = window.__st;
+            st.chat[1].mes = 'mango';
+            await st.saveChatConditional();
+        });
+        await swipeAndWait(page, 'right');
+        const swiped = await swipeRecords(page);
+        expect(swiped.swipeId).toBe(1);
+        expect(swiped.first).toEqual(['Animals:dog', 'World rules:']);
+        expect(swiped.second).toEqual(['Fruits:mango', 'World rules:']);
+        expect(swiped.current).toEqual(swiped.second);
+        await swipeAndWait(page, 'left');
+        const back = await swipeRecords(page);
+        expect(back.swipeId).toBe(0);
+        expect(back.current).toEqual(['Animals:dog', 'World rules:']);
+    });
+
+    test('streamed swipe keeps its own record', async ({ page }) => {
+        await page.evaluate(async () => {
+            const { oai_settings } = await import('./scripts/openai.js');
+            oai_settings.stream_openai = true;
+        });
+        await send(page, 'a cat');
+        await swipeAndWait(page, 'right');
+        const swiped = await swipeRecords(page);
+        expect(swiped.swipeId).toBe(1);
+        expect(swiped.first).toEqual(['Animals:cat', 'World rules:']);
+        expect(swiped.second).toEqual(['Animals:cat', 'World rules:']);
+    });
+
+    test('continue adds a block', async ({ page }) => {
+        await send(page, 'a cat');
+        // @ts-ignore
+        await page.evaluate(() => window.__st.Generate('continue'));
+        await waitIdle(page, 3);
+        const reply = (await chatLog(page)).find(item => item.messageId === 2);
+        expect(reply.records).toHaveLength(2);
+        expect(reply.records[1].trigger).toBe('continue');
+    });
+
+    test('background request', async ({ page }) => {
+        // The background request scans the newest messages: the reply and 'storm' before it
+        await setupBook(page, { depth: 2 });
+        await send(page, 'storm');
+        // @ts-ignore
+        await page.evaluate(() => window.__st.generateQuietPrompt({ quietPrompt: 'Summarize.' }));
+        await waitIdle(page, 3);
+        const background = (await chatLog(page)).filter(item => item.kind === 'background');
+        expect(background).toHaveLength(1);
+        expect(background[0].afterMessage).toBe(2);
+        expect(recordTitles(background[0].record)).toEqual(['Weather', 'World rules']);
+    });
+
+    test('impersonate is logged at chat level', async ({ page }) => {
+        await send(page, 'a cat');
+        // @ts-ignore
+        await page.evaluate(() => window.__st.Generate('impersonate'));
+        await waitIdle(page, 3);
+        const log = await chatLog(page);
+        expect(log.filter(item => item.kind === 'impersonate')).toHaveLength(1);
+        expect(log.find(item => item.messageId === 2).records).toHaveLength(1);
+    });
+
+    test('dry run adds nothing', async ({ page }) => {
+        await send(page, 'a cat');
+        const before = await chatLog(page);
+        // @ts-ignore
+        await page.evaluate(() => window.__st.Generate('normal', {}, true));
+        await waitIdle(page, 3);
+        expect(await chatLog(page)).toEqual(before);
+    });
+
+    test('failed request leaves no record and does not leak', async ({ page }) => {
+        api.fail = 1;
+        await page.fill('#send_textarea', 'a cat');
+        await page.click('#send_but');
+        await expect.poll(() => api.bodies.length, { timeout: 60000 }).toBe(1);
+        await waitIdle(page, 2);
+        expect(api.bodies).toHaveLength(1);
+        expect(withRecords(await chatLog(page))).toEqual([]);
+        await send(page, 'mango');
+        const records = withRecords(await chatLog(page));
+        expect(records).toHaveLength(1);
+        expect(recordTitles(records[0].records[0])).toEqual(['Fruits', 'World rules']);
+    });
+
+    test('deleting a message removes its record', async ({ page }) => {
+        await setupBook(page, { depth: 2 });
+        await send(page, 'storm');
+        // @ts-ignore
+        await page.evaluate(() => window.__st.generateQuietPrompt({ quietPrompt: 'Summarize.' }));
+        await waitIdle(page, 3);
+        expect((await chatLog(page)).filter(item => item.kind === 'background')).toHaveLength(1);
+        // @ts-ignore
+        await page.evaluate(() => window.__st.deleteLastMessage());
+        const log = await chatLog(page);
+        expect(log.find(item => item.messageId === 2)).toBeUndefined();
+        expect(log.filter(item => item.kind === 'background')).toEqual([]);
+    });
+});

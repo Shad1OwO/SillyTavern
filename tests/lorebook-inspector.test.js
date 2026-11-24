@@ -16,6 +16,15 @@ describe('getPromptText', () => {
         expect(getPromptText(data)).toBe('cat\nrain');
     });
 
+    test('getPromptText reads chat completion messages stored in prompt', () => {
+        const data = { prompt: [{ role: 'system', content: 'Weather' }, { role: 'user', content: [{ type: 'text', text: 'storm' }] }] };
+        expect(getPromptText(data)).toBe('Weather\nstorm');
+    });
+
+    test('getPromptText reads the input field', () => {
+        expect(getPromptText({ input: 'A mango' })).toBe('A mango');
+    });
+
     test('getPromptText returns empty string for unknown data', () => {
         expect(getPromptText(null)).toBe('');
         expect(getPromptText({})).toBe('');

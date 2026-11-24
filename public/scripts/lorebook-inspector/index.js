@@ -1,8 +1,29 @@
 /**
  * Lorebook Inspector: keeps a per-chat, per-message log of the lorebook entries really sent to the AI.
+ *
+ * The lorebook scan hands over what it put into the prompt (setPendingLorebookRecord). The record is
+ * checked against the outgoing request, then attached to the reply it produced, or to the chat
+ * itself for requests that create no message (background requests and impersonation).
  */
+import { chat, chat_metadata, eventSource, event_types } from '../../script.js';
+import { saveMetadataDebounced } from '../extensions.js';
+import { getPromptText, makeReplyTo, markInPrompt, trimBackground } from './record.js';
 
 /** @typedef {import('./record.js').SentEntry} SentEntry */
+/** @typedef {import('./record.js').LorebookRecord} LorebookRecord */
+/** @typedef {LorebookRecord & { afterMessage: number, kind: 'background'|'impersonate' }} ChatLevelRecord */
+/**
+ * @typedef {{ kind: 'message', messageId: number, records: LorebookRecord[] | null }} MessageLogItem
+ * @typedef {{ kind: 'background'|'impersonate', record: LorebookRecord, afterMessage: number }} ChatLevelLogItem
+ * @typedef {MessageLogItem | ChatLevelLogItem} LogItem
+ */
+
+const MESSAGE_KEY = 'lorebook_inspector';
+const BACKGROUND_KEY = 'lorebook_inspector_background';
+/** Message types that are not produced by a generation. */
+const NOT_GENERATED = ['first_message', 'command', 'extension'];
+/** Generation types that produce no chat message. */
+const CHAT_LEVEL_TRIGGERS = ['quiet', 'impersonate'];
 
 /** @type {{ entries: SentEntry[], trigger: string } | null} The scan of the generation in progress */
 let pending = null;
@@ -21,4 +42,104 @@ export function setPendingLorebookRecord(entries, trigger) {
  */
 export function getPendingLorebookRecord() {
     return pending;
+}
+
+/**
+ * @param {number} beforeIndex
+ * @returns {LorebookRecord}
+ */
+function buildRecord(beforeIndex) {
+    return {
+        trigger: pending.trigger,
+        time: Date.now(),
+        replyTo: makeReplyTo(chat, beforeIndex),
+        entries: pending.entries,
+    };
+}
+
+/**
+ * @param {any} data Outgoing request data
+ * @param {boolean} dryRun
+ */
+function onGenerateAfterData(data, dryRun) {
+    if (dryRun || !pending) return;
+    pending.entries = markInPrompt(pending.entries, getPromptText(data));
+
+    if (CHAT_LEVEL_TRIGGERS.includes(pending.trigger)) {
+        const list = Array.isArray(chat_metadata[BACKGROUND_KEY]) ? chat_metadata[BACKGROUND_KEY] : [];
+        /** @type {ChatLevelRecord} */
+        const item = {
+            ...buildRecord(chat.length),
+            afterMessage: chat.length - 1,
+            kind: pending.trigger === 'impersonate' ? 'impersonate' : 'background',
+        };
+        chat_metadata[BACKGROUND_KEY] = trimBackground([...list, item]);
+        saveMetadataDebounced();
+        pending = null;
+    }
+}
+
+/**
+ * @param {number} messageId
+ * @param {string} type
+ */
+function onMessageReceived(messageId, type) {
+    if (!pending || NOT_GENERATED.includes(type)) return;
+    const message = chat[messageId];
+    if (!message || message.is_user) return;
+
+    const record = buildRecord(messageId);
+    message.extra = message.extra || {};
+    const existing = message.extra[MESSAGE_KEY];
+    // The event's type is not reliably 'continue' for continuations, so the generation type decides
+    const records = pending.trigger === 'continue' && Array.isArray(existing) ? [...existing, record] : [record];
+    message.extra[MESSAGE_KEY] = records;
+
+    // The streaming path snapshots swipe_info before this event, so the current swipe is updated here too
+    const swipeInfo = Array.isArray(message.swipe_info) ? message.swipe_info[message.swipe_id ?? 0] : null;
+    if (swipeInfo && typeof swipeInfo === 'object') {
+        swipeInfo.extra = swipeInfo.extra || {};
+        swipeInfo.extra[MESSAGE_KEY] = structuredClone(records);
+    }
+    pending = null;
+}
+
+/**
+ * The current chat's log: replies (newest first) with chat-level requests placed after the message they followed.
+ * @returns {LogItem[]}
+ */
+export function getChatLog() {
+    /** @type {{ order: number, time: number, item: LogItem }[]} */
+    const rows = [];
+    chat.forEach((message, messageId) => {
+        if (!message || message.is_user || message.is_system) return;
+        const records = message.extra?.[MESSAGE_KEY];
+        rows.push({
+            order: messageId,
+            time: 0,
+            item: { kind: 'message', messageId, records: Array.isArray(records) && records.length ? records : null },
+        });
+    });
+
+    const background = Array.isArray(chat_metadata[BACKGROUND_KEY]) ? chat_metadata[BACKGROUND_KEY] : [];
+    for (const entry of background) {
+        if (!entry || entry.afterMessage >= chat.length) continue;
+        const { afterMessage, kind, ...record } = entry;
+        rows.push({ order: afterMessage + 0.5, time: record.time ?? 0, item: { kind, record, afterMessage } });
+    }
+
+    return rows.sort((a, b) => b.order - a.order || b.time - a.time).map(row => row.item);
+}
+
+/**
+ * Wires the inspector to generation events.
+ */
+export function initLorebookInspector() {
+    eventSource.on(event_types.GENERATION_STARTED, (/** @type {string} */ _type, /** @type {object} */ _options, /** @type {boolean} */ dryRun) => {
+        if (!dryRun) pending = null;
+    });
+    eventSource.on(event_types.GENERATE_AFTER_DATA, onGenerateAfterData);
+    eventSource.on(event_types.MESSAGE_RECEIVED, onMessageReceived);
+    eventSource.on(event_types.GENERATION_STOPPED, () => { pending = null; });
+    eventSource.on(event_types.CHAT_CHANGED, () => { pending = null; });
 }

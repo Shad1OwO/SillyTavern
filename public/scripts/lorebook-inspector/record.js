@@ -35,8 +35,11 @@
 export function getPromptText(generateData) {
     if (!generateData || typeof generateData !== 'object') return '';
     if (typeof generateData.prompt === 'string') return generateData.prompt;
-    if (!Array.isArray(generateData.messages)) return '';
-    return generateData.messages.map(message => {
+    if (typeof generateData.input === 'string') return generateData.input;
+    // Chat completion keeps its message list in `prompt`
+    const messages = Array.isArray(generateData.prompt) ? generateData.prompt : generateData.messages;
+    if (!Array.isArray(messages)) return '';
+    return messages.map(message => {
         const content = message?.content;
         if (typeof content === 'string') return content;
         if (Array.isArray(content)) {
