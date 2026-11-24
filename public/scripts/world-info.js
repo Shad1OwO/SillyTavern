@@ -24,6 +24,7 @@ import { t } from './i18n.js';
 import { accountStorage } from './util/AccountStorage.js';
 import { getOrCreatePersonaDescriptor, setPersonaDescription, user_avatar } from './personas.js';
 import { runAdvancedScripts } from './scripts-sandbox.js';
+import { setPendingLorebookRecord } from './lorebook-inspector/index.js';
 
 export const world_info_insertion_strategy = {
     evenly: 0,
@@ -901,6 +902,11 @@ export async function getWorldInfoPrompt(chat, maxContext, isDryRun, globalScanD
     if (!isDryRun && activatedWorldInfo.allActivatedEntries && activatedWorldInfo.allActivatedEntries.size > 0) {
         const arg = Array.from(activatedWorldInfo.allActivatedEntries.values());
         await eventSource.emit(event_types.WORLD_INFO_ACTIVATED, arg);
+    }
+
+    // Lorebook Inspector: hand the real (non-dry) scan to the inspector
+    if (!isDryRun) {
+        setPendingLorebookRecord(activatedWorldInfo.sentEntries ?? [], globalScanData?.trigger ?? 'normal');
     }
 
     return {
@@ -4775,6 +4781,11 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     let allActivatedEntries = new Map();
     let failedProbabilityChecks = new Set();
     let allActivatedText = '';
+    // Lorebook Inspector: why each entry was activated, keyed like allActivatedEntries
+    /** @type {Map<string, { reason: import('./lorebook-inspector/record.js').SentReason, viaRecursion: boolean, keys: string[], secondaryKeys: string[] }>} */
+    const inspectorReasons = new Map();
+    /** @type {(entry: any, reason: import('./lorebook-inspector/record.js').SentReason, keys?: string[], secondaryKeys?: string[]) => void} */
+    const noteReason = (entry, reason, keys = [], secondaryKeys = []) => inspectorReasons.set(`${entry.world}.${entry.uid}`, { reason, viaRecursion: scanState === scan_state.RECURSION, keys, secondaryKeys });
 
     let budget = Math.round(world_info_budget * maxContext / 100) || 1;
 
@@ -4790,7 +4801,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     timedEffects.checkTimedEffects();
 
     if (sortedEntries.length === 0) {
-        return { worldInfoBefore: '', worldInfoAfter: '', WIDepthEntries: [], EMEntries: [], ANBeforeEntries: [], ANAfterEntries: [], outletEntries: {}, allActivatedEntries: new Set() };
+        return { worldInfoBefore: '', worldInfoAfter: '', WIDepthEntries: [], EMEntries: [], ANBeforeEntries: [], ANAfterEntries: [], outletEntries: {}, allActivatedEntries: new Set(), sentEntries: [] };
     }
 
     /** @type {number[]} Represents the delay levels for entries that are delayed until recursion */
@@ -4917,6 +4928,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
 
             if (entry.decorators.includes('@@activate')) {
                 log('activated by @@activate decorator');
+                noteReason(entry, 'decorator');
                 activatedNow.add(entry);
                 continue;
             }
@@ -4928,6 +4940,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
 
             if (buffer.getExternallyActivated(entry)) {
                 log('externally activated');
+                noteReason(buffer.getExternallyActivated(entry), 'forced');
                 activatedNow.add(buffer.getExternallyActivated(entry));
                 continue;
             }
@@ -4935,12 +4948,14 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             // Now do checks for immediate activations
             if (entry.constant) {
                 log('activated because of constant');
+                noteReason(entry, 'constant');
                 activatedNow.add(entry);
                 continue;
             }
 
             if (isSticky) {
                 log('activated because active sticky');
+                noteReason(entry, 'sticky');
                 activatedNow.add(entry);
                 continue;
             }
@@ -4964,6 +4979,13 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
                 continue;
             }
 
+            // Lorebook Inspector: every matching keyword, not only the first. Observes only.
+            /** @param {string[]} list */
+            const matchingKeys = (list) => list.filter(key => {
+                const substituted = substituteParams(key);
+                return substituted && buffer.matchKeys(textToScan, substituted.trim(), entry);
+            });
+
             const hasSecondaryKeywords = (
                 entry.selective && //all entries are selective now
                 Array.isArray(entry.keysecondary) && //always true
@@ -4973,6 +4995,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             if (!hasSecondaryKeywords) {
                 // Handle cases where secondary is empty
                 log('activated by primary key match', primaryKeyMatch);
+                noteReason(entry, 'keyword', matchingKeys(entry.key));
                 activatedNow.add(entry);
                 continue;
             }
@@ -5027,6 +5050,8 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
             }
 
             // Success logging was already done inside the function, so just add the entry
+            const showsSecondary = selectiveLogic === world_info_logic.AND_ANY || selectiveLogic === world_info_logic.AND_ALL;
+            noteReason(entry, 'keyword', matchingKeys(entry.key), showsSecondary ? matchingKeys(entry.keysecondary) : []);
             activatedNow.add(entry);
             continue;
         }
@@ -5261,6 +5286,8 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     const ANTopEntries = [];
     const ANBottomEntries = [];
     const WIDepthEntries = [];
+    /** @type {import('./lorebook-inspector/record.js').SentEntry[]} Lorebook Inspector: entries added to the prompt */
+    const sentEntries = [];
     /** @type {{[key: string]: string[]}} */
     const WIOutletEntries = {};
 
@@ -5277,6 +5304,22 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
         if (!content) {
             console.debug(`[WI] Entry ${entry.uid}`, 'skipped adding to prompt due to empty content', entry);
             return;
+        }
+
+        // Lorebook Inspector: remember exactly what goes into the prompt (outlets without a name are dropped below)
+        if (entry.position !== world_info_position.outlet || entry.outletName) {
+            const reasonInfo = inspectorReasons.get(`${entry.world}.${entry.uid}`) ?? { reason: 'forced', viaRecursion: false, keys: [], secondaryKeys: [] };
+            sentEntries.unshift({
+                world: entry.world,
+                uid: entry.uid,
+                title: entry.comment ?? '',
+                ...reasonInfo,
+                content,
+                position: entry.position,
+                depth: entry.position === world_info_position.atDepth ? (entry.depth ?? DEFAULT_DEPTH) : null,
+                role: entry.position === world_info_position.atDepth ? (entry.role ?? extension_prompt_roles.SYSTEM) : null,
+                outlet: entry.position === world_info_position.outlet ? entry.outletName : null,
+            });
         }
 
         switch (entry.position) {
@@ -5348,7 +5391,7 @@ export async function checkWorldInfo(chat, maxContext, isDryRun, globalScanData 
     console.log(`[WI] ${isDryRun ? 'Hypothetically adding' : 'Adding'} ${allActivatedEntries.size} entries to prompt`, Array.from(allActivatedEntries.values()));
     console.debug(`[WI] --- DONE${isDryRun ? ' (DRY RUN)' : ''} ---`);
 
-    return { worldInfoBefore, worldInfoAfter, EMEntries, WIDepthEntries, ANBeforeEntries: ANTopEntries, ANAfterEntries: ANBottomEntries, outletEntries: WIOutletEntries, allActivatedEntries: new Set(allActivatedEntries.values()) };
+    return { worldInfoBefore, worldInfoAfter, EMEntries, WIDepthEntries, ANBeforeEntries: ANTopEntries, ANAfterEntries: ANBottomEntries, outletEntries: WIOutletEntries, allActivatedEntries: new Set(allActivatedEntries.values()), sentEntries };
 }
 
 /**
