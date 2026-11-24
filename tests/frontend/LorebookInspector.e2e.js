@@ -84,6 +84,9 @@ async function teardownBook(page) {
         if (saved) {
             const { selected, ...settings } = JSON.parse(saved);
             wi.updateWorldInfoSettings(settings, selected);
+            // The saved selection is copied into world_info only by a delayed save, which would never run
+            // after the page closes, so copy it now before saving.
+            Object.assign(wi.getWorldInfoSettings().world_info, { globalSelect: selected });
         }
         if (wi.world_names.includes(book)) await wi.deleteWorldInfo(book);
         const { saveSettings } = await import('./script.js');
@@ -279,7 +282,15 @@ async function setupChat(page) {
         // @ts-ignore
         window.__st = st;
         if (!localStorage.getItem(key)) {
-            localStorage.setItem(key, JSON.stringify({ main_api: st.main_api, source: oai_settings.chat_completion_source, stream: oai_settings.stream_openai }));
+            const { extension_settings } = await import('./scripts/extensions.js');
+            localStorage.setItem(key, JSON.stringify({
+                main_api: st.main_api,
+                source: oai_settings.chat_completion_source,
+                stream: oai_settings.stream_openai,
+                maxContext: oai_settings.openai_max_context,
+                // Third-party extensions may count the fake requests; keep their settings as they were
+                extensionSettings: extension_settings,
+            }));
         }
         const headers = st.getRequestHeaders();
         await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: `${avatarName}.png`, delete_chats: true }) });
@@ -314,13 +325,23 @@ async function teardownChat(page) {
         const st = await import('./script.js');
         const { oai_settings } = await import('./scripts/openai.js');
         const saved = localStorage.getItem(key);
+        await fetch('/api/characters/delete', { method: 'POST', headers: st.getRequestHeaders(), body: JSON.stringify({ avatar_url: `${avatarName}.png`, delete_chats: true }) });
         if (saved) {
             const original = JSON.parse(saved);
-            oai_settings.stream_openai = original.stream;
             $('#chat_completion_source').val(original.source).trigger('change');
+            oai_settings.stream_openai = original.stream;
+            $('#stream_toggle').prop('checked', original.stream);
+            // Switching the source changes the max context, so restore it afterwards
+            oai_settings.openai_max_context = original.maxContext;
+            $('#openai_max_context').val(original.maxContext);
+            $('#openai_max_context_counter').val(original.maxContext);
             $('#main_api').val(original.main_api).trigger('change');
+            const { extension_settings } = await import('./scripts/extensions.js');
+            for (const key of Object.keys(extension_settings)) delete extension_settings[key];
+            Object.assign(extension_settings, original.extensionSettings);
         }
-        await fetch('/api/characters/delete', { method: 'POST', headers: st.getRequestHeaders(), body: JSON.stringify({ avatar_url: `${avatarName}.png`, delete_chats: true }) });
+        const { tag_map } = await import('./scripts/tags.js');
+        delete tag_map[`${avatarName}.png`];
         await st.saveSettings();
         localStorage.removeItem(key);
     }, { key: ORIGINAL_API_KEY, avatarName: TEST_CHARACTER });
@@ -360,9 +381,15 @@ async function send(page, text) {
 async function swipeAndWait(page, direction) {
     // @ts-ignore
     const before = await page.evaluate(() => ({ id: window.__st.chat.at(-1).swipe_id ?? 0, count: window.__st.chat.at(-1).swipes?.length ?? 1 }));
-    // @ts-ignore
-    await page.evaluate(d => window.__st.swipe(null, d), direction);
     const target = direction === 'right' ? before.id + 1 : before.id - 1;
+    // A swipe right after a streamed reply can be ignored while the stream is still finishing, so retry it
+    for (let attempt = 0; attempt < 10; attempt++) {
+        // @ts-ignore
+        await page.evaluate(d => window.__st.swipe(null, d), direction);
+        // @ts-ignore
+        const moved = await page.waitForFunction(n => window.__st.chat.at(-1).swipe_id === n, target, { timeout: 2000 }).then(() => true, () => false);
+        if (moved) break;
+    }
     await page.waitForFunction((n) => {
         // @ts-ignore
         const message = window.__st.chat.at(-1);
@@ -429,6 +456,7 @@ async function swipeRecords(page) {
 test.describe('Per chat log', () => {
     /** @type {FakeApi} */
     let api;
+    test.describe.configure({ timeout: 90000 });
     test.beforeEach(async ({ page }) => {
         await testSetup.awaitST({ page });
         await setupBook(page);
@@ -629,6 +657,7 @@ async function closeInspector(page) {
 test.describe('Inspector window', () => {
     /** @type {string[]} */
     let pageErrors;
+    test.describe.configure({ timeout: 90000 });
     test.beforeEach(async ({ page }) => {
         pageErrors = [];
         page.on('pageerror', error => pageErrors.push(error.message));

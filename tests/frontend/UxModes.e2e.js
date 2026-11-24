@@ -26,10 +26,66 @@ async function bodyUxClasses(page) {
     return page.evaluate(() => [...document.body.classList].filter(c => c.startsWith('ux-')));
 }
 
+/** localStorage key holding the user's own interface settings while a test runs. */
+const ORIGINAL_UI_KEY = 'ux_test_original_ui';
+
+/**
+ * Loads SillyTavern and remembers the user's own interface settings (once, until restored).
+ * @param {{ page: import('@playwright/test').Page }} params
+ */
+async function startST({ page }) {
+    await testSetup.awaitST({ page });
+    await page.evaluate(async (key) => {
+        if (localStorage.getItem(key)) return;
+        const { power_user } = await import('./scripts/power-user.js');
+        const st = await import('./script.js');
+        const { textgenerationwebui_settings } = await import('./scripts/textgen-settings.js');
+        localStorage.setItem(key, JSON.stringify({
+            style: power_user.ui_style ?? 'classic',
+            basic: Boolean(power_user.ui_basic_settings),
+            checklist: Boolean(power_user.ui_checklist_dismissed),
+            toast: power_user.toastr_position,
+            mainApi: st.main_api,
+            textgenType: textgenerationwebui_settings.type,
+        }));
+    }, ORIGINAL_UI_KEY);
+    // Every test starts from Classic; the user's own style comes back in restoreUi
+    await setModes(page, 'classic', false);
+}
+
+/**
+ * Puts back the user's own interface settings remembered by startST.
+ * @param {import('@playwright/test').Page} page
+ */
+async function restoreUi(page) {
+    await page.evaluate(async (key) => {
+        const saved = localStorage.getItem(key);
+        if (!saved) return;
+        const original = JSON.parse(saved);
+        const { power_user } = await import('./scripts/power-user.js');
+        const st = await import('./script.js');
+        const { textgenerationwebui_settings } = await import('./scripts/textgen-settings.js');
+        if (textgenerationwebui_settings.type !== original.textgenType) {
+            $('#textgen_type').val(original.textgenType).trigger('change');
+        }
+        if (st.main_api !== original.mainApi) {
+            $('#main_api').val(original.mainApi).trigger('change');
+        }
+        power_user.ui_checklist_dismissed = original.checklist;
+        power_user.toastr_position = original.toast;
+        toastr.options.positionClass = original.toast;
+        const ux = await import('./scripts/ux/ux-modes.js');
+        ux.setUiStyle(original.style);
+        ux.setBasicSettings(original.basic);
+        await st.saveSettings();
+        localStorage.removeItem(key);
+    }, ORIGINAL_UI_KEY);
+}
+
 test.describe('Interface styles', () => {
-    test.beforeEach(testSetup.awaitST);
+    test.beforeEach(startST);
     test.afterEach(async ({ page }) => {
-        await setModes(page, 'classic', false).catch(() => { });
+        await restoreUi(page).catch(() => { });
     });
 
     test('defaults to classic', async ({ page }) => {
@@ -91,15 +147,12 @@ test.describe('Interface styles', () => {
 });
 
 test.describe('Enhanced style', () => {
-    test.beforeEach(testSetup.awaitST);
+    test.beforeEach(startST);
     test.afterEach(async ({ page }) => {
-        await page.evaluate(async () => {
-            const { power_user } = await import('./scripts/power-user.js');
-            power_user.toastr_position = 'toast-top-center';
-            toastr.options.positionClass = 'toast-top-center';
+        await page.evaluate(() => {
             document.getElementById('test-ext')?.remove();
         }).catch(() => { });
-        await setModes(page, 'classic', false).catch(() => { });
+        await restoreUi(page).catch(() => { });
     });
 
     test('labels every top bar drawer', async ({ page }) => {
@@ -171,9 +224,9 @@ test.describe('Enhanced style', () => {
 });
 
 test.describe('Search everywhere', () => {
-    test.beforeEach(testSetup.awaitST);
+    test.beforeEach(startST);
     test.afterEach(async ({ page }) => {
-        await setModes(page, 'classic', false).catch(() => { });
+        await restoreUi(page).catch(() => { });
     });
 
     test('finds settings in other panels', async ({ page }) => {
@@ -223,7 +276,9 @@ test.describe('Search everywhere', () => {
 
     test('choosing a result opens its panel', async ({ page }) => {
         await setModes(page, 'enhanced');
-        await page.locator('#ux_search_button .drawer-toggle').click();
+        // The search button lives in User Settings, next to the interface style switch
+        await page.locator('#user-settings-button .drawer-toggle').click();
+        await page.locator('#ux_settings_search_button').click();
         await page.locator('.popup input.uxSearchInput').fill('auto-swipe');
         await page.keyboard.press('Enter');
         await expect(page.locator('#user-settings-block')).toHaveClass(/openDrawer/);
@@ -231,15 +286,13 @@ test.describe('Search everywhere', () => {
 });
 
 test.describe('Getting started', () => {
-    test.beforeEach(testSetup.awaitST);
+    test.beforeEach(startST);
     test.afterEach(async ({ page }) => {
         await page.evaluate(async () => {
-            const { power_user } = await import('./scripts/power-user.js');
-            power_user.ui_checklist_dismissed = false;
             const { setOnlineStatus } = await import('./script.js');
             setOnlineStatus('no_connection');
         }).catch(() => { });
-        await setModes(page, 'classic', false).catch(() => { });
+        await restoreUi(page).catch(() => { });
     });
 
     /** @param {import('@playwright/test').Page} page */
@@ -295,13 +348,13 @@ test.describe('Getting started', () => {
 });
 
 test.describe('Sidebar style', () => {
-    test.beforeEach(testSetup.awaitST);
+    test.beforeEach(startST);
     test.afterEach(async ({ page }) => {
         await page.evaluate(() => {
             const pin = /** @type {HTMLInputElement} */ (document.getElementById('lm_button_panel_pin'));
             if (pin.checked) pin.click();
         }).catch(() => { });
-        await setModes(page, 'classic', false).catch(() => { });
+        await restoreUi(page).catch(() => { });
     });
 
     test('rail on the left on desktop', async ({ page }) => {
@@ -344,7 +397,7 @@ test.describe('Sidebar style', () => {
 });
 
 test.describe('Basic settings', () => {
-    test.beforeEach(testSetup.awaitST);
+    test.beforeEach(startST);
     test.beforeEach(async ({ page }) => {
         // Use a text completion backend so the full sampler list is present.
         await page.evaluate(() => {
@@ -355,8 +408,7 @@ test.describe('Basic settings', () => {
         await expect(page.locator('#left-nav-panel')).toBeVisible();
     });
     test.afterEach(async ({ page }) => {
-        await page.evaluate(() => $('#main_api').val('koboldhorde').trigger('change')).catch(() => { });
-        await setModes(page, 'classic', false).catch(() => { });
+        await restoreUi(page).catch(() => { });
     });
 
     test('hides mirostat and keeps temperature', async ({ page }) => {
