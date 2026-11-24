@@ -27,11 +27,15 @@
 
 .lbiMessage > summary {
     cursor: pointer;
-    display: flex;
+    padding: 2px 0;
+}
+
+.lbiSummary {
+    display: inline-flex;
     flex-wrap: wrap;
     align-items: baseline;
     gap: 4px 10px;
-    padding: 2px 0;
+    vertical-align: top;
 }
 
 .lbiLabel {

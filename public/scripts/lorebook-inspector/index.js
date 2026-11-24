@@ -149,11 +149,19 @@ export async function openLorebookInspector() {
  */
 export function initLorebookInspector() {
     $('#option_lorebook_inspector').on('click', () => openLorebookInspector());
-    eventSource.on(event_types.GENERATION_STARTED, (/** @type {string} */ _type, /** @type {object} */ _options, /** @type {boolean} */ dryRun) => {
-        if (!dryRun) pending = null;
+    eventSource.on(event_types.GENERATION_STARTED, (/** @type {string} */ type, /** @type {object} */ _options, /** @type {boolean} */ dryRun) => {
+        if (dryRun) return;
+        // Each real generation starts clean, so a failed request can never attach to a later message
+        pending = null;
+        // A new swipe starts as a copy of the previous one; drop that copy's record so a stopped or
+        // failed swipe never shows another request's entries. The old swipe keeps its own in swipe_info.
+        if (type === 'swipe') {
+            const message = chat[chat.length - 1];
+            if (message?.extra) delete message.extra[MESSAGE_KEY];
+        }
     });
     eventSource.on(event_types.GENERATE_AFTER_DATA, onGenerateAfterData);
     eventSource.on(event_types.MESSAGE_RECEIVED, onMessageReceived);
-    eventSource.on(event_types.GENERATION_STOPPED, () => { pending = null; });
+    // Not cleared on GENERATION_STOPPED: a stopped stream still saves its partial reply afterwards
     eventSource.on(event_types.CHAT_CHANGED, () => { pending = null; });
 }

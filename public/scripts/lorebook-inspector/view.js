@@ -128,8 +128,11 @@ function appendRecords(records, group) {
  */
 function renderItem(item) {
     const group = /** @type {HTMLDetailsElement} */ (el('details', 'lbiMessage'));
-    const summary = el('summary');
-    group.append(summary);
+    const toggle = el('summary');
+    // The summary itself stays a list item so the browser keeps its fold arrow; the row layout lives inside
+    const summary = el('span', 'lbiSummary');
+    toggle.append(summary);
+    group.append(toggle);
 
     if (item.kind === 'message') {
         group.dataset.messageId = String(item.messageId);
@@ -168,7 +171,8 @@ export function renderInspector(log, chatName) {
     root.append(el('h3', 'lbiHeader', t`Lorebook Inspector — ${chatName}`));
 
     const hasRecords = log.some(item => item.kind !== 'message' || item.records);
-    if (!hasRecords) {
+    // A chat with only its greeting has sent nothing; an older chat with replies but no records lists them
+    if (!hasRecords && log.length <= 1) {
         root.append(el('div', 'lbiEmpty', t`Nothing sent yet in this chat`));
         return root;
     }

@@ -56,7 +56,11 @@ export function getPromptText(generateData) {
  * @returns {SentEntry[]} New entry objects
  */
 export function markInPrompt(entries, promptText) {
-    return entries.map(entry => ({ ...entry, inPrompt: entry.content !== '' && promptText.includes(entry.content) }));
+    // The prompt builder trims injected text, so compare without surrounding whitespace
+    return entries.map(entry => {
+        const text = entry.content.trim();
+        return { ...entry, inPrompt: text !== '' && promptText.includes(text) };
+    });
 }
 
 /**

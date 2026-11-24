@@ -42,6 +42,12 @@ describe('markInPrompt', () => {
 
     test('markInPrompt treats empty content as not in prompt', () => {
         expect(markInPrompt([{ content: '' }], 'anything')[0].inPrompt).toBe(false);
+        expect(markInPrompt([{ content: ' \n ' }], 'anything \n ')[0].inPrompt).toBe(false);
+    });
+
+    test('markInPrompt finds content that the prompt builder trimmed', () => {
+        const result = markInPrompt([{ content: 'Rain falls.\n\n' }, { content: '  Cats nap.' }], 'x\nRain falls.\nCats nap. y');
+        expect(result.map(e => e.inPrompt)).toEqual([true, true]);
     });
 });
 

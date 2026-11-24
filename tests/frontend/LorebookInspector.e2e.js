@@ -617,6 +617,34 @@ test.describe('Per chat log', () => {
         expect(recordTitles(records[0].records[0])).toEqual(['Fruits', 'World rules']);
     });
 
+    test('stopping a streamed reply keeps its record', async ({ page }) => {
+        await send(page, 'a cat');
+        // Pressing Stop during streaming: GENERATION_STOPPED fires first, then the partial reply is saved
+        const record = await page.evaluate(async () => {
+            const st = await import('./script.js');
+            const inspector = await import('./scripts/lorebook-inspector/index.js');
+            const stopped = [{ world: 'LBI_TEST_BOOK', uid: 99, title: 'Stopped', reason: 'constant', viaRecursion: false, keys: [], secondaryKeys: [], content: 'Stopped text', position: 0, depth: null, role: null, outlet: null }];
+            inspector.setPendingLorebookRecord(stopped, 'normal');
+            await st.eventSource.emit(st.event_types.GENERATION_STOPPED);
+            await st.eventSource.emit(st.event_types.MESSAGE_RECEIVED, 2, 'normal');
+            return st.chat[2].extra.lorebook_inspector;
+        });
+        expect(record).toHaveLength(1);
+        expect(record[0].entries.map(e => e.title)).toEqual(['Stopped']);
+    });
+
+    test('a new swipe never shows the previous swipe record', async ({ page }) => {
+        await send(page, 'a cat');
+        const result = await page.evaluate(async () => {
+            const st = await import('./script.js');
+            // A swipe generation starts; if it is stopped or fails before a reply, nothing replaces the record
+            await st.eventSource.emit(st.event_types.GENERATION_STARTED, 'swipe', {}, false);
+            return { current: st.chat[2].extra.lorebook_inspector ?? null, kept: Boolean(st.chat[2].swipe_info?.[0]?.extra?.lorebook_inspector) };
+        });
+        expect(result.current).toBeNull();
+        expect(result.kept).toBe(true);
+    });
+
     test('deleting a message removes its record', async ({ page }) => {
         await setupBook(page, { depth: 2 });
         await send(page, 'storm');
@@ -747,6 +775,25 @@ test.describe('Inspector window', () => {
         // The greeting was never generated, so it has no record
         await expect(inspector.locator('.lbiMessage[data-message-id="0"] .lbiNoRecord')).toHaveText('No record for this message');
         expect(pageErrors).toEqual([]);
+    });
+
+    test('message groups keep their fold arrow', async ({ page }) => {
+        await send(page, 'a cat');
+        const inspector = await openInspector(page);
+        const display = await inspector.locator('.lbiMessage > summary').first().evaluate(node => getComputedStyle(node).display);
+        expect(display).toBe('list-item');
+    });
+
+    test('an older chat without records lists its messages', async ({ page }) => {
+        await send(page, 'a cat');
+        // Chats made before the inspector existed have replies but no records
+        await page.evaluate(async () => {
+            const { chat } = await import('./script.js');
+            chat.forEach(message => { delete message.extra?.lorebook_inspector; });
+        });
+        const inspector = await openInspector(page);
+        await expect(inspector.locator('.lbiEmpty')).toHaveCount(0);
+        await expect(inspector.locator('.lbiMessage[data-message-id="2"] .lbiNoRecord')).toHaveText('No record for this message');
     });
 
     test('works in every style and on phones', async ({ page }) => {
