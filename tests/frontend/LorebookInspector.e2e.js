@@ -16,6 +16,8 @@ const ENTRIES = [
     { title: 'Ripe Banana', keys: ['banana'], secondary: ['ripe'], content: 'A ripe banana has brown spots.' },
     { title: 'Dog Lover', keys: ['loves'], content: 'Loves every dog.' },
     { title: 'Macro', keys: ['macroword'], content: '{{char}} likes cats' },
+    { title: 'Long', keys: ['longword'], content: 'L'.repeat(400) },
+    { title: 'Html', keys: ['htmlword'], content: '<b>bold</b><img src=x onerror="window.__xss=1">' },
 ];
 
 /** localStorage key holding the user's own lorebook settings while a test runs. */
@@ -599,5 +601,139 @@ test.describe('Per chat log', () => {
         const log = await chatLog(page);
         expect(log.find(item => item.messageId === 2)).toBeUndefined();
         expect(log.filter(item => item.kind === 'background')).toEqual([]);
+    });
+});
+
+/**
+ * Opens the inspector from the chat's hamburger menu.
+ * @param {import('@playwright/test').Page} page
+ * @returns {Promise<import('@playwright/test').Locator>}
+ */
+async function openInspector(page) {
+    await page.click('#options_button');
+    await page.click('#option_lorebook_inspector');
+    const inspector = page.locator('.lbiInspector');
+    await expect(inspector).toBeVisible();
+    return inspector;
+}
+
+/**
+ * Closes the inspector popup.
+ * @param {import('@playwright/test').Page} page
+ */
+async function closeInspector(page) {
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.lbiInspector')).toHaveCount(0);
+}
+
+test.describe('Inspector window', () => {
+    /** @type {string[]} */
+    let pageErrors;
+    test.beforeEach(async ({ page }) => {
+        pageErrors = [];
+        page.on('pageerror', error => pageErrors.push(error.message));
+        await testSetup.awaitST({ page });
+        await setupBook(page);
+        await setupChat(page);
+    });
+    test.afterEach(async ({ page }) => {
+        await teardownChat(page).catch(() => { });
+        await teardownBook(page).catch(() => { });
+    });
+
+    test('menu item opens the inspector', async ({ page }) => {
+        const inspector = await openInspector(page);
+        await expect(inspector.locator('.lbiHeader')).toContainText('Lorebook Inspector');
+    });
+
+    test('empty new chat', async ({ page }) => {
+        const inspector = await openInspector(page);
+        await expect(inspector.locator('.lbiEmpty')).toHaveText('Nothing sent yet in this chat');
+        await expect(inspector.locator('.lbiMessage')).toHaveCount(0);
+    });
+
+    test('shows entries with keywords and description', async ({ page }) => {
+        await send(page, 'my cat like to run when it rain and storm');
+        const inspector = await openInspector(page);
+        const group = inspector.locator('.lbiMessage[data-message-id="2"]');
+        await expect(group.locator('summary')).toContainText('Message #2');
+        await expect(group.locator('summary')).toContainText('my cat like to run when it rain and storm');
+        const entries = group.locator(`.lbiEntry[data-world="${BOOK}"]`);
+        await expect(entries).toHaveCount(4);
+        const weather = entries.filter({ has: page.locator('.lbiTitle', { hasText: 'Weather' }) });
+        await expect(weather.locator('.lbiReason')).toHaveText('keywords: rain, storm');
+        const animals = entries.filter({ has: page.locator('.lbiTitle', { hasText: 'Animals' }) });
+        await expect(animals.locator('.lbiReason')).toHaveText('keyword: cat');
+        const rules = entries.filter({ has: page.locator('.lbiTitle', { hasText: 'World rules' }) });
+        await expect(rules.locator('.lbiReason')).toHaveText('always on (constant)');
+        for (const title of ['Animals', 'Activity', 'Weather', 'World rules']) {
+            const entry = entries.filter({ has: page.locator('.lbiTitle', { hasText: title }) });
+            const expected = ENTRIES.find(e => e.title === title).content;
+            await expect(entry.locator('.lbiContent')).toHaveText(expected);
+            await expect(entry.locator('.lbiCheck')).toContainText('in prompt');
+            await expect(entry.locator('.lbiWorld')).toHaveText(BOOK);
+        }
+    });
+
+    test('macro shown as sent', async ({ page }) => {
+        await send(page, 'macroword');
+        const inspector = await openInspector(page);
+        const entry = inspector.locator(`.lbiEntry[data-world="${BOOK}"]`).filter({ has: page.locator('.lbiTitle', { hasText: 'Macro' }) });
+        await expect(entry.locator('.lbiContent')).toHaveText('LBI Test likes cats');
+    });
+
+    test('long description shows more', async ({ page }) => {
+        await send(page, 'longword');
+        const inspector = await openInspector(page);
+        const entry = inspector.locator(`.lbiEntry[data-world="${BOOK}"]`).filter({ has: page.locator('.lbiTitle', { hasText: 'Long' }) });
+        await expect(entry.locator('.lbiContent')).toHaveText('L'.repeat(300));
+        await entry.locator('.lbiMore').click();
+        await expect(entry.locator('.lbiContent')).toHaveText('L'.repeat(400));
+        await expect(entry.locator('.lbiMore')).toHaveCount(0);
+    });
+
+    test('newest message open, older folded', async ({ page }) => {
+        await send(page, 'a cat');
+        await send(page, 'a dog');
+        const inspector = await openInspector(page);
+        const groups = inspector.locator('.lbiMessage');
+        await expect(groups.first()).toHaveAttribute('data-message-id', '4');
+        await expect(groups.first()).toHaveAttribute('open', '');
+        await expect(inspector.locator('.lbiMessage[data-message-id="2"]')).not.toHaveAttribute('open', '');
+    });
+
+    test('description is shown as plain text', async ({ page }) => {
+        await send(page, 'htmlword');
+        const inspector = await openInspector(page);
+        const entry = inspector.locator(`.lbiEntry[data-world="${BOOK}"]`).filter({ has: page.locator('.lbiTitle', { hasText: 'Html' }) });
+        await expect(entry.locator('.lbiContent')).toHaveText('<b>bold</b><img src=x onerror="window.__xss=1">');
+        await expect(entry.locator('.lbiContent img, .lbiContent b')).toHaveCount(0);
+        // @ts-ignore
+        expect(await page.evaluate(() => window.__xss)).toBeUndefined();
+    });
+
+    test('messages without records show no record', async ({ page }) => {
+        await send(page, 'a cat');
+        const inspector = await openInspector(page);
+        // The greeting was never generated, so it has no record
+        await expect(inspector.locator('.lbiMessage[data-message-id="0"] .lbiNoRecord')).toHaveText('No record for this message');
+        expect(pageErrors).toEqual([]);
+    });
+
+    test('works in every style and on phones', async ({ page }) => {
+        await send(page, 'a cat');
+        const original = await page.evaluate(async () => (await import('./scripts/power-user.js')).power_user.ui_style ?? 'classic');
+        await page.setViewportSize({ width: 375, height: 812 });
+        try {
+            for (const style of ['classic', 'enhanced', 'sidebar']) {
+                await page.evaluate(async (s) => (await import('./scripts/ux/ux-modes.js')).setUiStyle(s), style);
+                await openInspector(page);
+                const fits = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+                expect(fits, style).toBe(true);
+                await closeInspector(page);
+            }
+        } finally {
+            await page.evaluate(async (s) => (await import('./scripts/ux/ux-modes.js')).setUiStyle(s), original);
+        }
     });
 });

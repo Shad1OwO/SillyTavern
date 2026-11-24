@@ -5,9 +5,12 @@
  * checked against the outgoing request, then attached to the reply it produced, or to the chat
  * itself for requests that create no message (background requests and impersonation).
  */
-import { chat, chat_metadata, eventSource, event_types } from '../../script.js';
+import { chat, chat_metadata, eventSource, event_types, getCurrentChatId } from '../../script.js';
 import { saveMetadataDebounced } from '../extensions.js';
+import { t } from '../i18n.js';
+import { Popup, POPUP_TYPE } from '../popup.js';
 import { getPromptText, makeReplyTo, markInPrompt, trimBackground } from './record.js';
+import { renderInspector } from './view.js';
 
 /** @typedef {import('./record.js').SentEntry} SentEntry */
 /** @typedef {import('./record.js').LorebookRecord} LorebookRecord */
@@ -132,9 +135,20 @@ export function getChatLog() {
 }
 
 /**
- * Wires the inspector to generation events.
+ * Opens the inspector window for the current chat.
+ * @returns {Promise<void>}
+ */
+export async function openLorebookInspector() {
+    const content = renderInspector(getChatLog(), getCurrentChatId() || t`No chat open`);
+    const popup = new Popup(content, POPUP_TYPE.TEXT, '', { wide: true, large: true, allowVerticalScrolling: true, leftAlign: true, okButton: t`Close` });
+    await popup.show();
+}
+
+/**
+ * Wires the inspector to generation events and the chat menu.
  */
 export function initLorebookInspector() {
+    $('#option_lorebook_inspector').on('click', () => openLorebookInspector());
     eventSource.on(event_types.GENERATION_STARTED, (/** @type {string} */ _type, /** @type {object} */ _options, /** @type {boolean} */ dryRun) => {
         if (!dryRun) pending = null;
     });
