@@ -200,3 +200,182 @@ test.describe('Lorebook move', () => {
         expect(animals).toEqual({ position: 4, depth: 4 });
     });
 });
+
+/** "Maybe" rolls a chance on every request, which would make report results random. */
+const REPORT_ENTRIES = ENTRIES.filter(entry => entry.title !== 'Maybe');
+
+/**
+ * The last cache report, without any prompt text (the snippet is left out).
+ * @param {import('@playwright/test').Page} page
+ */
+async function lastReport(page) {
+    return page.evaluate(async () => {
+        const { getLastReport } = await import('./scripts/extensions/third-party/prompt-cache-optimizer/index.js');
+        const last = getLastReport();
+        if (!last) return null;
+        return {
+            kind: last.report.kind,
+            estimate: last.estimate,
+            text: last.text,
+            entry: last.report.entry ?? null,
+            messageNumber: last.report.messageNumber ?? null,
+            usage: last.usage,
+        };
+    });
+}
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {string} text
+ */
+async function panelHas(page, text) {
+    return page.evaluate(t => ($('#pco_last_report').text() ?? '').includes(t), text);
+}
+
+test.describe('Cache report', () => {
+    /** @type {import('./st-test-fixtures.js').FakeApi} */
+    let api;
+    /** @type {boolean|null} The Summarize extension's own pause setting, restored after each test */
+    let summaryFrozen = null;
+    test.describe.configure({ timeout: 120000 });
+    test.beforeEach(async ({ page }) => {
+        await testSetup.awaitST({ page });
+        await fixtures.setupBook(page, { book: BOOK, entries: REPORT_ENTRIES, originalKey: ORIGINAL_KEY, options: { depth: 2 } });
+        api = await fixtures.setupChat(page, { key: ORIGINAL_API_KEY, avatarName: TEST_CHARACTER });
+        await setPco(page, { enabled: true, moveLorebookEntries: true, moveDepth: 4, trackCacheStats: true, showToasts: false });
+        // Summarize adds a new summary near the top every few messages, which would be the first change
+        summaryFrozen = await page.evaluate(async () => {
+            const { extension_settings } = await import('./scripts/extensions.js');
+            const memory = extension_settings.memory;
+            if (!memory) return null;
+            const original = Boolean(memory.memoryFrozen);
+            memory.memoryFrozen = true;
+            return original;
+        });
+        await page.evaluate(async () => {
+            const { resetCacheReport } = await import('./scripts/extensions/third-party/prompt-cache-optimizer/index.js');
+            resetCacheReport();
+        });
+    });
+    test.afterEach(async ({ page }) => {
+        if (summaryFrozen !== null) {
+            await page.evaluate(async (original) => {
+                const { extension_settings } = await import('./scripts/extensions.js');
+                extension_settings.memory.memoryFrozen = original;
+            }, summaryFrozen).catch(() => { });
+        }
+        await fixtures.teardownChat(page, { key: ORIGINAL_API_KEY, avatarName: TEST_CHARACTER }).catch(() => { });
+        await fixtures.teardownBook(page, { book: BOOK, originalKey: ORIGINAL_KEY }).catch(() => { });
+    });
+
+    test('report says only the recent part changed', async ({ page }) => {
+        await send(page, 'pco it is raining rain');
+        await send(page, 'pco a cat');
+        const report = await lastReport(page);
+        expect(report.kind).toBe('recent');
+        expect(report.estimate > 0, 'estimate above 0').toBe(true);
+        expect(await panelHas(page, 'Repeats the previous one:'), 'estimate shown').toBe(true);
+        expect(await panelHas(page, 'Only the recent part changed'), 'kind shown').toBe(true);
+    });
+
+    test('report names the lorebook entry with the move off', async ({ page }) => {
+        await setPco(page, { moveLorebookEntries: false });
+        await send(page, 'pco hello');
+        await send(page, 'pco a cat');
+        const report = await lastReport(page);
+        expect(report.kind).toBe('lorebook');
+        expect(report.entry).toEqual({ title: 'Animals', world: BOOK, change: 'appeared' });
+        expect(await panelHas(page, `Cache broke at: lorebook entry "Animals" (${BOOK}) appeared`), 'cause shown').toBe(true);
+    });
+
+    test('report names an edited message', async ({ page }) => {
+        await setPco(page, { moveLorebookEntries: false });
+        for (const text of ['pco one', 'pco two', 'pco three', 'pco four', 'pco five']) {
+            await send(page, text);
+        }
+        // @ts-ignore
+        await page.evaluate(() => { window.__st.chat[1].mes = 'pco one, edited'; });
+        await send(page, 'pco six');
+        const report = await lastReport(page);
+        expect({ kind: report.kind, messageNumber: report.messageNumber }).toEqual({ kind: 'message-edited', messageNumber: 1 });
+    });
+
+    test('swipe and continue are recent', async ({ page }) => {
+        await send(page, 'pco hello');
+        await fixtures.swipeAndWait(page, 'right');
+        expect(['none', 'recent']).toContain((await lastReport(page)).kind);
+        await page.evaluate(async () => {
+            const { getContext } = await import('./scripts/st-context.js');
+            await getContext().executeSlashCommandsWithOptions('/continue');
+        });
+        await fixtures.waitIdle(page);
+        expect(['none', 'recent']).toContain((await lastReport(page)).kind);
+    });
+
+    test('background requests are not reported', async ({ page }) => {
+        await send(page, 'pco hello');
+        await send(page, 'pco hi there');
+        const before = await lastReport(page);
+        await page.evaluate(async () => {
+            const { generateQuietPrompt } = await import('./script.js');
+            await generateQuietPrompt({ quietPrompt: 'pco quiet request' });
+        });
+        expect(await lastReport(page)).toEqual(before);
+        await send(page, 'pco again');
+        // Compared with the send before the quiet request, the new request starts with all of it
+        expect((await lastReport(page)).kind).toBe('none');
+    });
+
+    test('provider numbers show when reported', async ({ page }) => {
+        api.usage = { prompt_tokens: 100, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 80 } };
+        await send(page, 'pco hello');
+        await send(page, 'pco hi there');
+        await expect.poll(async () => (await lastReport(page))?.usage ?? null).toMatchObject({ promptTokens: 100, cachedTokens: 80, cacheAware: true });
+        expect(await panelHas(page, 'Provider says: 80 / 100 tokens cached (80.0%)'), 'provider numbers shown').toBe(true);
+    });
+
+    test('no prompt text is stored', async ({ page }) => {
+        await send(page, 'pco it is raining rain');
+        await send(page, 'pco a cat');
+        const stored = await page.evaluate(async (contents) => {
+            const { extension_settings } = await import('./scripts/extensions.js');
+            const { chat_metadata } = await import('./script.js');
+            const text = JSON.stringify(extension_settings.promptCacheOptimizer) + JSON.stringify(chat_metadata);
+            return contents.some(content => text.includes(content));
+        }, REPORT_ENTRIES.map(entry => entry.content));
+        expect(stored, 'entry text stored').toBe(false);
+    });
+
+    test('a failing hook still sends', async ({ page }) => {
+        /** @type {string[]} */
+        const warnings = [];
+        page.on('console', message => {
+            if (message.type() === 'warning' && message.text().includes('[PromptCacheOptimizer]')) warnings.push(message.text());
+        });
+        // @ts-ignore
+        await page.evaluate(() => { window.__pcoFailReport = true; });
+        try {
+            await send(page, 'pco hello');
+        } finally {
+            // @ts-ignore
+            await page.evaluate(() => { window.__pcoFailReport = false; });
+        }
+        // @ts-ignore
+        expect(await page.evaluate(() => window.__st.chat.at(-1).is_user)).toBe(false);
+        expect(warnings.length > 0, 'warning logged').toBe(true);
+    });
+
+    test('toast and slash command show the cause', async ({ page }) => {
+        await setPco(page, { moveLorebookEntries: false, showToasts: true });
+        await send(page, 'pco hello');
+        await send(page, 'pco a cat');
+        await expect.poll(() => page.evaluate(() => $('#toast-container').text().includes('lorebook entry "Animals"'))).toBe(true);
+        const report = await lastReport(page);
+        const pipe = await page.evaluate(async () => {
+            const { getContext } = await import('./scripts/st-context.js');
+            const result = await getContext().executeSlashCommandsWithOptions('/prompt-cache-stats');
+            return String(result?.pipe ?? '');
+        });
+        expect(pipe.endsWith(report.text), 'slash command ends with the report').toBe(true);
+    });
+});

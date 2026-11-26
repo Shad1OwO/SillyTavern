@@ -1,17 +1,21 @@
 import { extension_settings, getContext, renderExtensionTemplateAsync } from '../../../extensions.js';
 import { eventSource, event_types } from '../../../events.js';
-import { extension_prompt_roles, saveSettingsDebounced } from '../../../../script.js';
+import { extension_prompt_roles, extension_prompt_types, extension_prompts, saveSettingsDebounced } from '../../../../script.js';
+import { getPendingLorebookRecord } from '../../../lorebook-inspector/index.js';
 import { power_user } from '../../../power-user.js';
 import { oai_settings, chat_completion_sources } from '../../../openai.js';
 import { macros } from '../../../macros/macro-system.js';
 import { MacrosParser } from '../../../macros.js';
-import { getStringHash, timestampToMoment } from '../../../utils.js';
+import { escapeHtml, getStringHash, timestampToMoment } from '../../../utils.js';
 import { moment } from '../../../../lib.js';
 import { SlashCommand } from '../../../slash-commands/SlashCommand.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
 import {
     addUsageToBucket,
+    classifyBreak,
+    compareRequests,
     createStatsBucket,
+    describeBreak,
     extractCacheUsage,
     formatPercent,
     getHitRate,
@@ -20,6 +24,7 @@ import {
     moveEntry,
     parseUsageLine,
     shouldMoveEntry,
+    toSegments,
 } from './cache-utils.js';
 
 const MODULE_NAME = 'promptCacheOptimizer';
@@ -431,6 +436,15 @@ function recordUsage(usage) {
     saveSettingsDebounced();
     updateStatsUI();
 
+    if (pendingReport) {
+        pendingReport.usage = usage;
+        const report = pendingReport;
+        pendingReport = null;
+        updateReportUI();
+        if (settings.showToasts) showReportToast(report);
+        return;
+    }
+
     if (settings.showToasts && usage?.cacheAware) {
         const rate = formatPercent(getHitRate(usage));
         toastr.info(`Cached ${usage.cachedTokens}/${usage.promptTokens} prompt tokens (${rate})`, 'Prompt Cache Optimizer', { timeOut: 4000 });
@@ -466,6 +480,172 @@ function updateStatsUI() {
     container.innerHTML = rows
         .map(([label, value]) => `<div class="pco_stats_row"><span>${label}</span><b>${value}</b></div>`)
         .join('');
+}
+
+// #endregion
+
+// #region Cache report
+
+/**
+ * @typedef {object} CacheReport
+ * @property {number} estimate Share of the request that repeats the previous one from the start (0–1)
+ * @property {import('./cache-utils.js').BreakReport} report
+ * @property {string} text describeBreak(report)
+ * @property {import('./cache-utils.js').CacheUsage|null} usage What the provider reported for this request
+ */
+
+/**
+ * @typedef {object} RequestCapture One request as the report needs it. Kept in memory only.
+ * @property {string} chatKey
+ * @property {import('./cache-utils.js').Segment[]} segments
+ * @property {string[]} chatTexts
+ * @property {import('./cache-utils.js').PromptEntry[]} entries
+ * @property {number} depth
+ */
+
+/** Generation types that are not compared: background requests and impersonation. */
+const UNREPORTED_TYPES = ['quiet', 'impersonate'];
+/** @type {string} Type of the generation in progress */
+let lastGenerationType = 'normal';
+/** @type {RequestCapture|null} */
+let previousRequest = null;
+/** @type {CacheReport|null} */
+let lastReport = null;
+/** @type {CacheReport|null} The report still waiting for the provider's numbers */
+let pendingReport = null;
+
+/**
+ * @returns {CacheReport|null} The report for the last compared request
+ */
+export function getLastReport() {
+    return lastReport;
+}
+
+/** Forgets the previous request and the last report. */
+export function resetCacheReport() {
+    previousRequest = null;
+    lastReport = null;
+    pendingReport = null;
+    updateReportUI();
+}
+
+/**
+ * The deepest depth any block placed inside the chat history uses: lorebook entries at a depth
+ * (moved ones included), the Author's Note and the character's depth prompt.
+ * @returns {number}
+ */
+function getDeepestDepth() {
+    let deepest = 0;
+    for (const prompt of Object.values(extension_prompts)) {
+        if (prompt?.position !== extension_prompt_types.IN_CHAT || !String(prompt?.value ?? '').trim()) continue;
+        const depth = Number(prompt.depth);
+        if (Number.isFinite(depth) && depth > deepest) deepest = depth;
+    }
+    return deepest;
+}
+
+/**
+ * @param {any} type
+ * @param {any} _options
+ * @param {boolean} dryRun
+ */
+function onGenerationStarted(type, _options, dryRun) {
+    if (dryRun) return;
+    lastGenerationType = String(type || 'normal');
+}
+
+/**
+ * Compares the outgoing request with the previous one from the same chat.
+ * @param {any} data Outgoing request data
+ * @param {boolean} dryRun
+ */
+function onGenerateAfterData(data, dryRun) {
+    const settings = getSettings();
+    if (!settings.enabled || dryRun) return;
+
+    try {
+        // Lets the tests check that a failure here leaves the request alone
+        if (/** @type {any} */ (window).__pcoFailReport) throw new Error('Test failure');
+        if (UNREPORTED_TYPES.includes(lastGenerationType)) {
+            // Its numbers must not end up on the report of the request before it
+            pendingReport = null;
+            return;
+        }
+
+        const record = getPendingLorebookRecord();
+        /** @type {RequestCapture} */
+        const capture = {
+            chatKey: currentChatKey(),
+            segments: toSegments(data?.prompt ?? data?.input ?? data?.messages),
+            chatTexts: (getContext().chat ?? []).map(message => String(message?.mes ?? '')),
+            entries: (record?.entries ?? []).map(entry => ({ world: entry.world, uid: entry.uid, title: entry.title, content: entry.content })),
+            depth: getDeepestDepth(),
+        };
+        const previous = previousRequest?.chatKey === capture.chatKey ? previousRequest : null;
+        previousRequest = capture;
+        if (!previous) return;
+
+        const comparison = compareRequests(previous.segments, capture.segments);
+        const report = classifyBreak(previous.segments, capture.segments, comparison, {
+            prevEntries: previous.entries,
+            curEntries: capture.entries,
+            prevChatTexts: previous.chatTexts,
+            curChatTexts: capture.chatTexts,
+            depth: previous.depth,
+        });
+        lastReport = { estimate: comparison.estimate, report, text: describeBreak(report), usage: null };
+        updateReportUI();
+        if (settings.trackCacheStats) {
+            // The toast waits for the provider's numbers (recordUsage)
+            pendingReport = lastReport;
+        } else {
+            pendingReport = null;
+            if (settings.showToasts) showReportToast(lastReport);
+        }
+    } catch (error) {
+        console.warn(LOG_PREFIX, 'Failed to compare the request with the previous one', error);
+    }
+}
+
+/**
+ * @param {CacheReport} report
+ * @returns {string[]} The report's lines, in the panel's order
+ */
+function getReportLines(report) {
+    const usage = report.usage;
+    const lines = [
+        `Repeats the previous one: ${Math.round(report.estimate * 100)}% (estimate)`,
+        usage?.cacheAware
+            ? `Provider says: ${usage.cachedTokens} / ${usage.promptTokens} tokens cached (${formatPercent(getHitRate(usage))})`
+            : 'Provider says: no cache numbers',
+        ['none', 'recent'].includes(report.report.kind) ? report.text : `Cache broke at: ${report.text}`,
+    ];
+    return lines;
+}
+
+/** @param {CacheReport} report */
+function showReportToast(report) {
+    // Entry titles come from the user's lorebooks, so they are escaped before the toast shows them
+    toastr.info(getReportLines(report).map(line => escapeHtml(line)).join('<br>'), 'Prompt Cache Optimizer', { timeOut: 6000, escapeHtml: false });
+}
+
+/** Renders the last report above the statistics. Prompt text is set as text, never as HTML. */
+function updateReportUI() {
+    const container = $('#pco_last_report');
+    if (!container.length) return;
+    container.empty();
+    if (!lastReport) return;
+    for (const line of getReportLines(lastReport)) {
+        container.append($('<div class="pco_report_line"></div>').text(line));
+    }
+    const snippet = lastReport.report.snippet;
+    if (snippet) {
+        const block = $('<div class="pco_report_snippet"></div>');
+        block.append($('<span></span>').text(snippet.before));
+        block.append($('<span class="pco_report_mark"></span>').text('|'));
+        block.append($('<span></span>').text(snippet.after));
+        container.append(block);
+    }
 }
 
 // #endregion
@@ -560,8 +740,11 @@ export async function init() {
     eventSource.on(event_types.CHAT_COMPLETION_SETTINGS_READY, onChatCompletionSettingsReady);
     eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, onChatCompletionPromptReady);
     eventSource.on(event_types.WORLDINFO_SCAN_DONE, onWorldInfoScanDone);
+    eventSource.on(event_types.GENERATION_STARTED, onGenerationStarted);
+    eventSource.on(event_types.GENERATE_AFTER_DATA, onGenerateAfterData);
     eventSource.on(event_types.CHAT_CHANGED, () => {
         refreshFrozenValues();
+        resetCacheReport();
         updateStatsUI();
     });
     // Re-install if the user switches between the legacy and new macro engines.
@@ -572,10 +755,11 @@ export async function init() {
         callback: async () => {
             const settings = getSettings();
             const chatBucket = chatStats.get(currentChatKey()) ?? createStatsBucket();
-            return `Prompt cache hit rate \u2014 chat: ${formatBucket(chatBucket)} | session: ${formatBucket(sessionStats)} | lifetime: ${formatBucket(settings.lifetime)}`;
+            const stats = `Prompt cache hit rate \u2014 chat: ${formatBucket(chatBucket)} | session: ${formatBucket(sessionStats)} | lifetime: ${formatBucket(settings.lifetime)}`;
+            return lastReport ? `${stats} | last request: ${lastReport.text}` : stats;
         },
         returns: 'cache hit statistics',
-        helpString: 'Shows prompt cache hit statistics collected by Prompt Cache Optimizer.',
+        helpString: 'Shows prompt cache hit statistics collected by Prompt Cache Optimizer, and what changed in the last request.',
     }));
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({

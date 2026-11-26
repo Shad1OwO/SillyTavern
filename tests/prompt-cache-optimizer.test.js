@@ -156,6 +156,14 @@ describe('classifyBreak', () => {
         expect(changed).toMatchObject({ kind: 'lorebook', entry: { title: 'Animals', change: 'changed' } });
     });
 
+    test('a lorebook entry in a request message of its own', () => {
+        // The break falls on the new message's role header, just before the entry text
+        const animals = { world: 'Book', uid: 2, title: 'Animals', content: 'Cats nap in the sun.' };
+        const withEntry = [BASE[0], seg('system', animals.content), ...BASE.slice(1)];
+        expect(classify(BASE, withEntry, { curEntries: [animals] })).toMatchObject({ kind: 'lorebook', segment: 1, entry: { title: 'Animals', change: 'appeared' } });
+        expect(classify(withEntry, BASE, { prevEntries: [animals] })).toMatchObject({ kind: 'lorebook', entry: { title: 'Animals', change: 'removed' } });
+    });
+
     test('an edited chat message', () => {
         const cur = [BASE[0], BASE[1], seg('user', 'my dog'), ...BASE.slice(3)];
         const report = classify(BASE, cur, { curChatTexts: ['Hello', 'my dog', 'Nice cat', 'a dog'] });

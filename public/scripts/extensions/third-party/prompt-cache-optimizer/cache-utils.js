@@ -404,28 +404,32 @@ function findChatSpans(text, chatTexts) {
 /**
  * The lorebook entry at the break that differs between the two requests. Entries present in both
  * with the same text are not a cause, so they are skipped.
- * @param {string} prevText
- * @param {string} curText
+ * @param {{text: string, starts: number[]}} previous Flattened previous request
+ * @param {{text: string, starts: number[]}} current Flattened current request
  * @param {number} position
  * @param {PromptEntry[]} prevEntries
  * @param {PromptEntry[]} curEntries
  * @returns {BreakReport['entry']|null}
  */
-function findChangedEntry(prevText, curText, position, prevEntries, curEntries) {
+function findChangedEntry(previous, current, position, prevEntries, curEntries) {
     /** @param {PromptEntry} entry */
     const key = entry => `${entry.world}.${entry.uid}`;
     /** @param {PromptEntry} entry */
     const textOf = entry => String(entry?.content ?? '').trim();
     /**
-     * The occurrence that contains the break, not just the first one in the prompt.
-     * @param {string} text
+     * The occurrence that contains the break, not just the first one in the prompt. An entry sent as a
+     * request message of its own also counts when the break falls on that message's role header.
+     * @param {{text: string, starts: number[]}} flat
      * @param {PromptEntry} entry
      */
-    const spansBreak = (text, entry) => {
+    const spansBreak = ({ text, starts }, entry) => {
         const content = textOf(entry);
         if (!content) return false;
         const start = text.lastIndexOf(content, position);
-        return start >= 0 && position <= start + content.length;
+        if (start >= 0 && position <= start + content.length) return true;
+        const segmentEnd = starts[segmentAt(starts, position, text.length) + 1] ?? text.length;
+        const next = text.indexOf(content, position);
+        return next >= 0 && next + content.length <= segmentEnd;
     };
     /** @param {PromptEntry} entry @param {'appeared'|'removed'|'changed'} change */
     const describe = (entry, change) => ({ title: entry.title || `Entry ${entry.uid}`, world: entry.world, change });
@@ -434,13 +438,13 @@ function findChangedEntry(prevText, curText, position, prevEntries, curEntries) 
     const curByKey = new Map(curEntries.map(entry => [key(entry), entry]));
 
     for (const entry of curEntries) {
-        if (!spansBreak(curText, entry)) continue;
+        if (!spansBreak(current, entry)) continue;
         const before = prevByKey.get(key(entry));
         if (!before) return describe(entry, 'appeared');
         if (textOf(before) !== textOf(entry)) return describe(entry, 'changed');
     }
     for (const entry of prevEntries) {
-        if (!spansBreak(prevText, entry)) continue;
+        if (!spansBreak(previous, entry)) continue;
         const after = curByKey.get(key(entry));
         if (!after) return describe(entry, 'removed');
         if (textOf(after) !== textOf(entry)) return describe(entry, 'changed');
@@ -476,7 +480,7 @@ export function classifyBreak(prev, cur, comparison, context) {
     }
     if (messagesAfter < depth + 2) return { kind: 'recent', segment, role };
 
-    const entry = findChangedEntry(previous.text, current.text, position, context.prevEntries ?? [], context.curEntries ?? []);
+    const entry = findChangedEntry(previous, current, position, context.prevEntries ?? [], context.curEntries ?? []);
     if (entry) return { kind: 'lorebook', segment, role, entry };
 
     const messageNumber = findMessageAt(previous, prevSpans, position, prev.length > 1);

@@ -33,3 +33,28 @@
     font-variant-numeric: tabular-nums;
     text-align: right;
 }
+
+.pco_last_report {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 6px 0;
+    font-size: calc(var(--mainFontSize) * 0.9);
+}
+
+.pco_last_report:empty {
+    display: none;
+}
+
+.pco_report_snippet {
+    font-family: var(--monoFontFamily, monospace);
+    font-size: 0.9em;
+    opacity: 0.8;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.pco_report_mark {
+    color: var(--warning, orange);
+    font-weight: bold;
+}
