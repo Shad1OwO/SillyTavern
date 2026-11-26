@@ -188,6 +188,8 @@ export async function teardownChat(page, { key, avatarName }) {
         const st = await import('./script.js');
         const { oai_settings } = await import('./scripts/openai.js');
         const saved = localStorage.getItem(key);
+        // A chat save still running would bring the deleted chat back
+        for (let i = 0; i < 100 && (st.streamingProcessor || st.isChatSaving); i++) await new Promise(resolve => setTimeout(resolve, 100));
         await fetch('/api/characters/delete', { method: 'POST', headers: st.getRequestHeaders(), body: JSON.stringify({ avatar_url: `${avatarName}.png`, delete_chats: true }) });
         if (saved) {
             const original = JSON.parse(saved);
@@ -227,7 +229,9 @@ export async function waitIdle(page, minLength = 0) {
     await page.waitForFunction((n) => {
         // @ts-ignore
         const st = window.__st;
-        return st.chat.length >= n && !st.is_send_press && $('#mes_stop').is(':hidden');
+        // A streamed reply unlocks the UI before its last chat save; until then SillyTavern ignores the
+        // send button, and the save would bring back a chat the teardown deleted
+        return st.chat.length >= n && !st.is_send_press && $('#mes_stop').is(':hidden') && !st.streamingProcessor && !st.isChatSaving;
     }, minLength, { timeout: 60000 });
 }
 

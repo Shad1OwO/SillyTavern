@@ -7,7 +7,7 @@ import { oai_settings, chat_completion_sources } from '../../../openai.js';
 import { macros } from '../../../macros/macro-system.js';
 import { MacrosParser } from '../../../macros.js';
 import { escapeHtml, getStringHash, timestampToMoment } from '../../../utils.js';
-import { moment } from '../../../../lib.js';
+import { moment, yaml } from '../../../../lib.js';
 import { SlashCommand } from '../../../slash-commands/SlashCommand.js';
 import { SlashCommandParser } from '../../../slash-commands/SlashCommandParser.js';
 import {
@@ -21,6 +21,7 @@ import {
     getHitRate,
     isUsageDataLine,
     markCacheControl,
+    mergeUsageIntoIncludeBody,
     moveEntry,
     parseUsageLine,
     shouldMoveEntry,
@@ -44,6 +45,7 @@ const defaultSettings = {
     showToasts: false,
     moveLorebookEntries: true,
     moveDepth: 4,
+    requestCustomUsage: false,
     lifetime: createStatsBucket(),
 };
 
@@ -248,7 +250,8 @@ function getStableCacheKey() {
  *   partition on OpenAI, improving prefix cache hit rates.
  * - prompt_cache_retention: optional extended (24h) retention on OpenAI.
  * - stream_options.include_usage: makes streaming responses report usage so
- *   the cache monitor can read cached token counts.
+ *   the cache monitor can read cached token counts. For the Custom source the
+ *   server only forwards Include Body Parameters, so it goes there instead.
  * @param {any} generate_data Mutable request payload.
  */
 function onChatCompletionSettingsReady(generate_data) {
@@ -267,8 +270,13 @@ function onChatCompletionSettingsReady(generate_data) {
             }
         }
 
-        if (settings.requestStreamUsage && generate_data.stream && (STREAM_USAGE_SOURCES.has(source) || customAllowed)) {
+        if (settings.requestStreamUsage && generate_data.stream && STREAM_USAGE_SOURCES.has(source)) {
             generate_data.stream_options = { ...(generate_data.stream_options ?? {}), include_usage: true };
+        }
+
+        // Changes only this request; the saved Include Body Parameters stay as they are
+        if (settings.requestCustomUsage && generate_data.stream && source === chat_completion_sources.CUSTOM) {
+            generate_data.custom_include_body = mergeUsageIntoIncludeBody(generate_data.custom_include_body ?? '', yaml);
         }
     } catch (error) {
         console.warn(LOG_PREFIX, 'Failed to adjust generation parameters', error);
@@ -369,7 +377,8 @@ function installFetchObserver() {
 function observeGenerationResponse(response) {
     const contentType = response.headers?.get('content-type') ?? '';
 
-    if (contentType.includes('text/event-stream') && response.body) {
+    // The server forwards streamed replies without a content type, so anything that is not JSON is read as a stream
+    if (!contentType.includes('application/json') && response.body) {
         const decoder = new TextDecoder();
         let buffer = '';
         /** @type {import('./cache-utils.js').CacheUsage|null} */
@@ -666,6 +675,7 @@ function loadSettings() {
     $('#pco_toasts').prop('checked', settings.showToasts);
     $('#pco_move_entries').prop('checked', settings.moveLorebookEntries);
     $('#pco_move_depth').val(normalizeMoveDepth(settings.moveDepth));
+    $('#pco_custom_usage').prop('checked', settings.requestCustomUsage);
     updateStatsUI();
 }
 
@@ -693,6 +703,7 @@ function bindUI() {
     bindCheckbox('#pco_track_stats', 'trackCacheStats');
     bindCheckbox('#pco_toasts', 'showToasts');
     bindCheckbox('#pco_move_entries', 'moveLorebookEntries');
+    bindCheckbox('#pco_custom_usage', 'requestCustomUsage');
 
     $('#pco_move_depth').on('input', function () {
         getSettings().moveDepth = normalizeMoveDepth($(this).val());

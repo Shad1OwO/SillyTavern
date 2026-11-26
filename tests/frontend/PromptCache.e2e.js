@@ -1,3 +1,4 @@
+import http from 'node:http';
 import { test, expect } from '@playwright/test';
 import { testSetup } from './frontent-test-utils.js';
 import * as fixtures from './st-test-fixtures.js';
@@ -377,5 +378,125 @@ test.describe('Cache report', () => {
             return String(result?.pipe ?? '');
         });
         expect(pipe.endsWith(report.text), 'slash command ends with the report').toBe(true);
+    });
+});
+
+/** What the fake Custom endpoint reports for every request. */
+const CUSTOM_USAGE = { prompt_tokens: 100, completion_tokens: 5, prompt_tokens_details: { cached_tokens: 64 } };
+
+/**
+ * @param {import('@playwright/test').Page} page
+ * @param {{ stream?: boolean, includeBody?: string }} options
+ */
+async function setCustomRequest(page, { stream, includeBody }) {
+    await page.evaluate(async ({ stream, includeBody }) => {
+        const { oai_settings } = await import('./scripts/openai.js');
+        if (stream !== undefined) {
+            oai_settings.stream_openai = stream;
+            $('#stream_toggle').prop('checked', stream);
+        }
+        if (includeBody !== undefined) oai_settings.custom_include_body = includeBody;
+    }, { stream, includeBody });
+}
+
+test.describe('Custom endpoint usage', () => {
+    /** @type {import('node:http').Server} */
+    let server;
+    /** @type {any[]} Bodies the fake endpoint received */
+    let received = [];
+    let customUrl = '';
+    test.describe.configure({ timeout: 120000 });
+
+    test.beforeAll(async () => {
+        server = http.createServer((request, response) => {
+            if (request.method !== 'POST' || !String(request.url).endsWith('/chat/completions')) {
+                response.writeHead(404).end();
+                return;
+            }
+            let raw = '';
+            request.on('data', chunk => { raw += chunk; });
+            request.on('end', () => {
+                const body = JSON.parse(raw || '{}');
+                received.push(body);
+                if (body.stream) {
+                    response.writeHead(200, { 'Content-Type': 'text/event-stream' });
+                    response.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [{ index: 0, delta: { content: 'Fake reply' } }] })}\n\n`);
+                    response.write(`data: ${JSON.stringify({ object: 'chat.completion.chunk', choices: [], usage: CUSTOM_USAGE })}\n\n`);
+                    response.end('data: [DONE]\n\n');
+                    return;
+                }
+                response.writeHead(200, { 'Content-Type': 'application/json' });
+                response.end(JSON.stringify({ object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: 'Fake reply' }, finish_reason: 'stop' }], usage: CUSTOM_USAGE }));
+            });
+        });
+        await new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(undefined)));
+        const address = /** @type {import('node:net').AddressInfo} */ (server.address());
+        customUrl = `http://127.0.0.1:${address.port}/v1`;
+    });
+    test.afterAll(async () => {
+        await new Promise(resolve => server.close(() => resolve(undefined)));
+    });
+
+    test.beforeEach(async ({ page }) => {
+        received = [];
+        await testSetup.awaitST({ page });
+        await fixtures.setupChat(page, { key: ORIGINAL_API_KEY, avatarName: TEST_CHARACTER, source: 'custom', customUrl, fakeInBrowser: false });
+        await setPco(page, { enabled: true, trackCacheStats: true, showToasts: false, forceCustom: false, requestCustomUsage: false });
+        await page.evaluate(async () => {
+            const { resetCacheReport } = await import('./scripts/extensions/third-party/prompt-cache-optimizer/index.js');
+            resetCacheReport();
+        });
+    });
+    test.afterEach(async ({ page }) => {
+        await fixtures.teardownChat(page, { key: ORIGINAL_API_KEY, avatarName: TEST_CHARACTER }).catch(() => { });
+    });
+
+    test('custom usage switch reaches the provider', async ({ page }) => {
+        await setPco(page, { requestCustomUsage: true });
+        await setCustomRequest(page, { stream: true });
+        await send(page, 'pco hello');
+        await send(page, 'pco hi there');
+        expect(received.length > 0, 'endpoint called').toBe(true);
+        expect(received.at(-1).stream_options?.include_usage).toBe(true);
+        await expect.poll(async () => (await lastReport(page))?.usage ?? null).toMatchObject({ promptTokens: 100, cachedTokens: 64 });
+    });
+
+    test('custom usage switch off sends nothing extra', async ({ page }) => {
+        await setCustomRequest(page, { stream: true });
+        await send(page, 'pco hello');
+        expect(received.length > 0, 'endpoint called').toBe(true);
+        expect(received.at(-1).stream_options).toBeUndefined();
+    });
+
+    test('non-streaming requests are left alone', async ({ page }) => {
+        await setPco(page, { requestCustomUsage: true });
+        await setCustomRequest(page, { stream: false });
+        await send(page, 'pco hello');
+        expect(received.length > 0, 'endpoint called').toBe(true);
+        expect(received.at(-1).stream_options).toBeUndefined();
+    });
+
+    test('the user\'s own stream_options wins', async ({ page }) => {
+        const own = 'stream_options:\n  include_usage: false';
+        await setPco(page, { requestCustomUsage: true });
+        await setCustomRequest(page, { stream: true, includeBody: own });
+        await send(page, 'pco hello');
+        expect(received.length > 0, 'endpoint called').toBe(true);
+        expect(received.at(-1).stream_options?.include_usage).toBe(false);
+        const saved = await page.evaluate(async () => (await import('./scripts/openai.js')).oai_settings.custom_include_body);
+        expect(saved).toBe(own);
+    });
+
+    test('old route no longer adds stream_options on Custom', async ({ page }) => {
+        await setPco(page, { forceCustom: true, requestCustomUsage: false });
+        await setCustomRequest(page, { stream: true });
+        /** @type {any[]} */
+        const browserBodies = [];
+        page.on('request', request => {
+            if (request.url().includes('/api/backends/chat-completions/generate')) browserBodies.push(request.postDataJSON());
+        });
+        await send(page, 'pco hello');
+        expect(browserBodies.length > 0, 'request sent').toBe(true);
+        expect(browserBodies.at(-1).stream_options).toBeUndefined();
     });
 });
