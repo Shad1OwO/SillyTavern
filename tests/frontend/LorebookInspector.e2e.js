@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { testSetup } from './frontent-test-utils.js';
+import * as fixtures from './st-test-fixtures.js';
+import { send, swipeAndWait, waitIdle } from './st-test-fixtures.js';
 
 const BOOK = 'LBI_TEST_BOOK';
 
@@ -23,77 +25,10 @@ const ENTRIES = [
 /** localStorage key holding the user's own lorebook settings while a test runs. */
 const ORIGINAL_KEY = 'lbi_test_original_wi';
 
-/**
- * Creates the test lorebook and makes it the ONLY active global lorebook, so the user's own
- * lorebooks (and their token budget) cannot affect results. The user's settings are kept in
- * localStorage first, so even a crashed run is restored by the next teardown.
- * @param {import('@playwright/test').Page} page
- * @param {{ depth?: number, recursive?: boolean, wholeWords?: boolean, caseSensitive?: boolean }} [options]
- */
-async function setupBook(page, options = {}) {
-    await page.evaluate(async ({ book, entries, options, originalKey }) => {
-        const wi = await import('./scripts/world-info.js');
-        if (!localStorage.getItem(originalKey)) {
-            const settings = wi.getWorldInfoSettings();
-            localStorage.setItem(originalKey, JSON.stringify({
-                selected: wi.selected_world_info.filter(name => name !== book),
-                world_info_depth: settings.world_info_depth,
-                world_info_recursive: settings.world_info_recursive,
-                world_info_match_whole_words: settings.world_info_match_whole_words,
-                world_info_case_sensitive: settings.world_info_case_sensitive,
-                world_info_min_activations: settings.world_info_min_activations,
-                world_info_budget: settings.world_info_budget,
-                world_info_budget_cap: settings.world_info_budget_cap,
-            }));
-        }
-        if (wi.world_names.includes(book)) {
-            await wi.deleteWorldInfo(book);
-        }
-        await wi.createNewWorldInfo(book, { interactive: false });
-        const data = { entries: {} };
-        for (const def of entries) {
-            const entry = wi.createWorldInfoEntry(book, data);
-            entry.comment = def.title;
-            entry.key = def.keys;
-            entry.keysecondary = def.secondary ?? [];
-            entry.selectiveLogic = wi.world_info_logic.AND_ANY;
-            entry.content = def.content;
-            entry.constant = Boolean(def.constant);
-        }
-        await wi.saveWorldInfo(book, data, true);
-        wi.updateWorldInfoSettings({
-            world_info_depth: options.depth ?? 1,
-            world_info_recursive: Boolean(options.recursive),
-            world_info_match_whole_words: Boolean(options.wholeWords),
-            world_info_case_sensitive: Boolean(options.caseSensitive),
-            world_info_min_activations: 0,
-            world_info_budget: 100,
-            world_info_budget_cap: 0,
-        }, [book]);
-    }, { book: BOOK, entries: ENTRIES, options, originalKey: ORIGINAL_KEY });
-}
-
-/**
- * Removes the test lorebook and restores the user's own lorebook settings.
- * @param {import('@playwright/test').Page} page
- */
-async function teardownBook(page) {
-    await page.evaluate(async ({ book, originalKey }) => {
-        const wi = await import('./scripts/world-info.js');
-        const saved = localStorage.getItem(originalKey);
-        if (saved) {
-            const { selected, ...settings } = JSON.parse(saved);
-            wi.updateWorldInfoSettings(settings, selected);
-            // The saved selection is copied into world_info only by a delayed save, which would never run
-            // after the page closes, so copy it now before saving.
-            Object.assign(wi.getWorldInfoSettings().world_info, { globalSelect: selected });
-        }
-        if (wi.world_names.includes(book)) await wi.deleteWorldInfo(book);
-        const { saveSettings } = await import('./script.js');
-        await saveSettings();
-        localStorage.removeItem(originalKey);
-    }, { book: BOOK, originalKey: ORIGINAL_KEY });
-}
+/** @param {import('@playwright/test').Page} page @param {object} [options] */
+const setupBook = (page, options = {}) => fixtures.setupBook(page, { book: BOOK, entries: ENTRIES, originalKey: ORIGINAL_KEY, options });
+/** @param {import('@playwright/test').Page} page */
+const teardownBook = page => fixtures.teardownBook(page, { book: BOOK, originalKey: ORIGINAL_KEY });
 
 /**
  * Runs a real (non-dry) lorebook scan and returns the test book's sent entries.
@@ -247,155 +182,10 @@ test.describe('Capture', () => {
 const ORIGINAL_API_KEY = 'lbi_test_original_api';
 const TEST_CHARACTER = 'lbi_test';
 
-/**
- * Fake AI backend state for one page.
- * @typedef {{ bodies: any[], replies: string[], fail: number }} FakeApi
- */
-
-/**
- * Creates a temporary character, switches to Chat Completion and fakes the AI reply with
- * request interception. The user's API settings are kept in localStorage first.
- * @param {import('@playwright/test').Page} page
- * @returns {Promise<FakeApi>}
- */
-async function setupChat(page) {
-    /** @type {FakeApi} */
-    const api = { bodies: [], replies: [], fail: 0 };
-    await page.route('**/api/backends/chat-completions/status', route => route.fulfill({ json: { data: [{ id: 'gpt-4o' }] } }));
-    await page.route('**/api/backends/chat-completions/generate', async route => {
-        const body = route.request().postDataJSON();
-        api.bodies.push(body);
-        if (api.fail > 0) {
-            api.fail--;
-            return route.fulfill({ status: 500, json: { error: { message: 'Fake failure' } } });
-        }
-        const text = api.replies.shift() ?? 'Fake reply';
-        if (body.stream) {
-            const chunk = JSON.stringify({ choices: [{ index: 0, delta: { content: text } }] });
-            return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/event-stream' }, body: `data: ${chunk}\n\ndata: [DONE]\n\n` });
-        }
-        return route.fulfill({ json: { choices: [{ index: 0, message: { role: 'assistant', content: text } }] } });
-    });
-    await page.evaluate(async ({ key, avatarName }) => {
-        const st = await import('./script.js');
-        const { oai_settings } = await import('./scripts/openai.js');
-        // @ts-ignore
-        window.__st = st;
-        if (!localStorage.getItem(key)) {
-            const { extension_settings } = await import('./scripts/extensions.js');
-            localStorage.setItem(key, JSON.stringify({
-                main_api: st.main_api,
-                source: oai_settings.chat_completion_source,
-                stream: oai_settings.stream_openai,
-                maxContext: oai_settings.openai_max_context,
-                // Third-party extensions may count the fake requests; keep their settings as they were
-                extensionSettings: extension_settings,
-            }));
-        }
-        const headers = st.getRequestHeaders();
-        await fetch('/api/characters/delete', { method: 'POST', headers, body: JSON.stringify({ avatar_url: `${avatarName}.png`, delete_chats: true }) });
-        const form = new FormData();
-        form.append('ch_name', 'LBI Test');
-        form.append('first_mes', 'Hello from the test character.');
-        form.append('file_name', avatarName);
-        const formHeaders = st.getRequestHeaders();
-        delete formHeaders['Content-Type'];
-        await fetch('/api/characters/create', { method: 'POST', headers: formHeaders, body: form });
-        await st.getCharacters();
-        await st.selectCharacterById(st.characters.findIndex(c => c.avatar === `${avatarName}.png`));
-        $('#main_api').val('openai').trigger('change');
-        $('#chat_completion_source').val('openai').trigger('change');
-        oai_settings.stream_openai = false;
-    }, { key: ORIGINAL_API_KEY, avatarName: TEST_CHARACTER });
-    await page.waitForFunction(() => {
-        // @ts-ignore
-        const st = window.__st;
-        if (st.online_status === 'no_connection') st.setOnlineStatus('gpt-4o');
-        return st.online_status !== 'no_connection';
-    });
-    return api;
-}
-
-/**
- * Deletes the temporary character with its chats and restores the user's API settings.
- * @param {import('@playwright/test').Page} page
- */
-async function teardownChat(page) {
-    await page.evaluate(async ({ key, avatarName }) => {
-        const st = await import('./script.js');
-        const { oai_settings } = await import('./scripts/openai.js');
-        const saved = localStorage.getItem(key);
-        await fetch('/api/characters/delete', { method: 'POST', headers: st.getRequestHeaders(), body: JSON.stringify({ avatar_url: `${avatarName}.png`, delete_chats: true }) });
-        if (saved) {
-            const original = JSON.parse(saved);
-            $('#chat_completion_source').val(original.source).trigger('change');
-            oai_settings.stream_openai = original.stream;
-            $('#stream_toggle').prop('checked', original.stream);
-            // Switching the source changes the max context, so restore it afterwards
-            oai_settings.openai_max_context = original.maxContext;
-            $('#openai_max_context').val(original.maxContext);
-            $('#openai_max_context_counter').val(original.maxContext);
-            $('#main_api').val(original.main_api).trigger('change');
-            const { extension_settings } = await import('./scripts/extensions.js');
-            for (const key of Object.keys(extension_settings)) delete extension_settings[key];
-            Object.assign(extension_settings, original.extensionSettings);
-        }
-        const { tag_map } = await import('./scripts/tags.js');
-        delete tag_map[`${avatarName}.png`];
-        await st.saveSettings();
-        localStorage.removeItem(key);
-    }, { key: ORIGINAL_API_KEY, avatarName: TEST_CHARACTER });
-}
-
-/**
- * Waits until no generation is running and the chat has at least `minLength` messages.
- * @param {import('@playwright/test').Page} page
- * @param {number} minLength
- */
-async function waitIdle(page, minLength = 0) {
-    await page.waitForFunction((n) => {
-        // @ts-ignore
-        const st = window.__st;
-        return st.chat.length >= n && !st.is_send_press && $('#mes_stop').is(':hidden');
-    }, minLength, { timeout: 60000 });
-}
-
-/**
- * Sends a user message and waits for the reply.
- * @param {import('@playwright/test').Page} page
- * @param {string} text
- */
-async function send(page, text) {
-    // @ts-ignore
-    const before = await page.evaluate(() => window.__st.chat.length);
-    await page.fill('#send_textarea', text);
-    await page.click('#send_but');
-    await waitIdle(page, before + 2);
-}
-
-/**
- * Swipes the last message and waits until the swipe (and any generation it starts) has finished.
- * @param {import('@playwright/test').Page} page
- * @param {'left'|'right'} direction
- */
-async function swipeAndWait(page, direction) {
-    // @ts-ignore
-    const before = await page.evaluate(() => ({ id: window.__st.chat.at(-1).swipe_id ?? 0, count: window.__st.chat.at(-1).swipes?.length ?? 1 }));
-    const target = direction === 'right' ? before.id + 1 : before.id - 1;
-    // A swipe right after a streamed reply can be ignored while the stream is still finishing, so retry it
-    for (let attempt = 0; attempt < 10; attempt++) {
-        // @ts-ignore
-        await page.evaluate(d => window.__st.swipe(null, d), direction);
-        // @ts-ignore
-        const moved = await page.waitForFunction(n => window.__st.chat.at(-1).swipe_id === n, target, { timeout: 2000 }).then(() => true, () => false);
-        if (moved) break;
-    }
-    await page.waitForFunction((n) => {
-        // @ts-ignore
-        const message = window.__st.chat.at(-1);
-        return message.swipe_id === n && message.mes && message.swipes?.[n] && !window.__st.is_send_press && $('#mes_stop').is(':hidden');
-    }, target, { timeout: 60000 });
-}
+/** @param {import('@playwright/test').Page} page */
+const setupChat = page => fixtures.setupChat(page, { key: ORIGINAL_API_KEY, avatarName: TEST_CHARACTER });
+/** @param {import('@playwright/test').Page} page */
+const teardownChat = page => fixtures.teardownChat(page, { key: ORIGINAL_API_KEY, avatarName: TEST_CHARACTER });
 
 /**
  * The current chat's log, reduced to the test lorebook.

@@ -1,6 +1,6 @@
 import { extension_settings, getContext, renderExtensionTemplateAsync } from '../../../extensions.js';
 import { eventSource, event_types } from '../../../events.js';
-import { saveSettingsDebounced } from '../../../../script.js';
+import { extension_prompt_roles, saveSettingsDebounced } from '../../../../script.js';
 import { power_user } from '../../../power-user.js';
 import { oai_settings, chat_completion_sources } from '../../../openai.js';
 import { macros } from '../../../macros/macro-system.js';
@@ -17,7 +17,9 @@ import {
     getHitRate,
     isUsageDataLine,
     markCacheControl,
+    moveEntry,
     parseUsageLine,
+    shouldMoveEntry,
 } from './cache-utils.js';
 
 const MODULE_NAME = 'promptCacheOptimizer';
@@ -35,8 +37,24 @@ const defaultSettings = {
     forceCustom: false,
     trackCacheStats: true,
     showToasts: false,
+    moveLorebookEntries: true,
+    moveDepth: 4,
     lifetime: createStatsBucket(),
 };
+
+/** Default depth for moved lorebook entries. */
+const DEFAULT_MOVE_DEPTH = 4;
+/** Deepest allowed depth for moved lorebook entries. */
+const MAX_MOVE_DEPTH = 10;
+
+/**
+ * @param {any} value
+ * @returns {number} A valid depth for moved lorebook entries
+ */
+function normalizeMoveDepth(value) {
+    const depth = Number(value);
+    return Number.isInteger(depth) && depth >= 0 && depth <= MAX_MOVE_DEPTH ? depth : DEFAULT_MOVE_DEPTH;
+}
 
 /**
  * Gets the extension settings, initializing defaults on first access.
@@ -275,6 +293,30 @@ function onChatCompletionPromptReady(eventData) {
     }
 }
 
+/**
+ * Moves lorebook entries whose text can change between turns from the top of the prompt down to a
+ * depth, so the top stays the same and can be cached. Runs after each lorebook scan pass, on the
+ * activated entries the prompt is built from. Copies replace the entries in that list, so the loaded
+ * lorebooks and the timers (which track entries by hash) see the entries as they are.
+ * @param {any} args WORLDINFO_SCAN_DONE payload
+ */
+function onWorldInfoScanDone(args) {
+    const settings = getSettings();
+    if (!settings.enabled || !settings.moveLorebookEntries) return;
+
+    try {
+        const entries = args?.activated?.entries;
+        if (!(entries instanceof Map)) return;
+        const depth = normalizeMoveDepth(settings.moveDepth);
+        for (const [key, entry] of entries) {
+            if (entry?.pcoMoved || !shouldMoveEntry(entry)) continue;
+            entries.set(key, moveEntry(entry, depth, extension_prompt_roles.SYSTEM));
+        }
+    } catch (error) {
+        console.warn(LOG_PREFIX, 'Failed to move lorebook entries', error);
+    }
+}
+
 // #endregion
 
 // #region Cache hit monitor
@@ -442,6 +484,8 @@ function loadSettings() {
     $('#pco_force_custom').prop('checked', settings.forceCustom);
     $('#pco_track_stats').prop('checked', settings.trackCacheStats);
     $('#pco_toasts').prop('checked', settings.showToasts);
+    $('#pco_move_entries').prop('checked', settings.moveLorebookEntries);
+    $('#pco_move_depth').val(normalizeMoveDepth(settings.moveDepth));
     updateStatsUI();
 }
 
@@ -468,6 +512,12 @@ function bindUI() {
     bindCheckbox('#pco_force_custom', 'forceCustom');
     bindCheckbox('#pco_track_stats', 'trackCacheStats');
     bindCheckbox('#pco_toasts', 'showToasts');
+    bindCheckbox('#pco_move_entries', 'moveLorebookEntries');
+
+    $('#pco_move_depth').on('input', function () {
+        getSettings().moveDepth = normalizeMoveDepth($(this).val());
+        saveSettingsDebounced();
+    });
 
     $('#pco_cache_depth').on('input', function () {
         const value = Number($(this).val());
@@ -509,6 +559,7 @@ export async function init() {
 
     eventSource.on(event_types.CHAT_COMPLETION_SETTINGS_READY, onChatCompletionSettingsReady);
     eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, onChatCompletionPromptReady);
+    eventSource.on(event_types.WORLDINFO_SCAN_DONE, onWorldInfoScanDone);
     eventSource.on(event_types.CHAT_CHANGED, () => {
         refreshFrozenValues();
         updateStatsUI();

@@ -32,6 +32,18 @@
                 <i class="fa-solid fa-rotate"></i>
                 <span>Refresh frozen values now</span>
             </div>
+            <label class="checkbox_label" for="pco_move_entries"
+                   title="Lorebook entries that come and go between turns (keyword, recursion, sticky, forced, and constant entries with an activation chance) are sent at a depth instead of before or after the character, so the top of the prompt stays the same.">
+                <input type="checkbox" id="pco_move_entries" />
+                <span>Move changing lorebook entries down</span>
+            </label>
+            <label for="pco_move_depth">Depth</label>
+            <input type="number" id="pco_move_depth" class="text_pole" min="0" max="10" step="1" />
+            <small class="pco_hint">
+                Always-on (constant) entries without an activation chance stay where they are. Entries already
+                at a depth, in the Author's Note, in example messages or in outlets are not moved. Your lorebook
+                files are not changed, only what is sent. This affects every API, not only Custom endpoints.
+            </small>
 
             <hr>
             <b>Request optimizations</b>
