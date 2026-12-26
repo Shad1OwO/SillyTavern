@@ -13,9 +13,7 @@ import {
     UserCircle2,
     Users,
     Search,
-    LogOut,
     ExternalLink,
-    Check,
     X,
     Menu,
     RefreshCw,
@@ -28,21 +26,15 @@ import {
     fetchCurrentUser,
     fetchScriptsList,
     fetchVersion,
-    logoutUser,
 } from '@/lib/api';
 import { installSillyTavernBridge } from '@/lib/bridge';
 import { eventSource, event_types } from '@/lib/events';
-import {
-    getAvailableLanguages,
-    getCurrentLocale,
-    initLocales,
-    setLanguage,
-    subscribeLocaleChange,
-    translate,
-} from '@/lib/i18n';
+import { initLocales, subscribeLocaleChange, translate } from '@/lib/i18n';
+import { useQuickReplyStore } from '@/lib/extensions/quick-replies';
 import { initMilestone3Hooks } from '@/lib/generation-hooks';
 import { useLorebookInspectorStore } from '@/lib/lorebook-inspector';
 import { usePromptCacheStore } from '@/lib/prompt-cache-optimizer';
+import { useBackgroundStore } from '@/stores/useBackgroundStore';
 import { useCharacterStore } from '@/stores/useCharacterStore';
 import { useChatStore } from '@/stores/useChatStore';
 import { useConnectionStore } from '@/stores/useConnectionStore';
@@ -61,9 +53,11 @@ import { PromptItemizationModal } from '@/components/chat/PromptItemizationModal
 import { AiConfigDrawer } from '@/components/drawers/AiConfigDrawer';
 import { ApiConnectionsDrawer } from '@/components/drawers/ApiConnectionsDrawer';
 import { CharactersDrawer } from '@/components/drawers/CharactersDrawer';
+import { ExtensionsDrawer } from '@/components/drawers/ExtensionsDrawer';
 import { FormattingDrawer } from '@/components/drawers/FormattingDrawer';
 import { PersonaDrawer } from '@/components/drawers/PersonaDrawer';
 import { ScriptsDrawer } from '@/components/drawers/ScriptsDrawer';
+import { UserSettingsDrawer } from '@/components/drawers/UserSettingsDrawer';
 import { WorldInfoDrawer } from '@/components/drawers/WorldInfoDrawer';
 import styles from './StudioBootstrap.module.css';
 
@@ -82,23 +76,15 @@ const NAV_ITEMS: NavDrawerItem[] = [
     { id: 'scripts', domId: 'Scripts-SP-button', label: 'Scripts', milestone: 'Active', icon: Code2 },
     { id: 'world-info', domId: 'WI-SP-button', label: 'World Info', milestone: 'Active', icon: BookOpen },
     { id: 'user-settings', domId: 'user-settings-button', label: 'Settings', milestone: 'Active', icon: Settings },
-    { id: 'extensions', domId: 'extensions-settings-button', label: 'Extensions', milestone: 'Milestone 4', icon: Puzzle },
+    { id: 'extensions', domId: 'extensions-settings-button', label: 'Extensions', milestone: 'Active', icon: Puzzle },
     { id: 'personas', domId: 'persona-management-button', label: 'Persona', milestone: 'Active', icon: UserCircle2 },
     { id: 'characters', domId: 'rightNavHolder', label: 'Characters', milestone: 'Active', icon: Users },
-];
-
-const UI_STYLE_OPTIONS: { id: UiStyle; label: string; summary: string }[] = [
-    { id: 'classic', label: 'Classic', summary: 'Compact top icon bar matching original SillyTavern.' },
-    { id: 'enhanced', label: 'Enhanced', summary: 'Labeled navigation bar, quick search, bottom-right toasts.' },
-    { id: 'sidebar', label: 'Sidebar', summary: 'Enhanced layout with left navigation rail on wide screens.' },
 ];
 
 export function StudioBootstrap() {
     const router = useRouter();
     const bootstrapStatus = useUiStore((s) => s.bootstrapStatus);
     const bootstrapError = useUiStore((s) => s.bootstrapError);
-    const version = useUiStore((s) => s.version);
-    const currentUser = useUiStore((s) => s.currentUser);
     const activeDrawer = useUiStore((s) => s.activeDrawer);
     const searchOpen = useUiStore((s) => s.searchOpen);
     const mobileNavOpen = useUiStore((s) => s.mobileNavOpen);
@@ -108,18 +94,9 @@ export function StudioBootstrap() {
     const closeDrawer = useUiStore((s) => s.closeDrawer);
     const setSearchOpen = useUiStore((s) => s.setSearchOpen);
     const setMobileNavOpen = useUiStore((s) => s.setMobileNavOpen);
-    const pushToast = useUiStore((s) => s.pushToast);
 
-    const saving = useSettingsStore((s) => s.saving);
-    const saveError = useSettingsStore((s) => s.saveError);
     const powerUser = useSettingsStore((s) => s.powerUser);
-    const themes = useSettingsStore((s) => s.themes);
-    const enableAccounts = useSettingsStore((s) => s.enableAccounts);
     const loadFromServer = useSettingsStore((s) => s.loadFromServer);
-    const setUiStyle = useSettingsStore((s) => s.setUiStyle);
-    const setBasicMode = useSettingsStore((s) => s.setBasicMode);
-    const applyThemePreset = useSettingsStore((s) => s.applyThemePreset);
-    const updatePowerUser = useSettingsStore((s) => s.updatePowerUser);
 
     const loadAllCharacters = useCharacterStore((s) => s.loadAll);
     const importDroppedFiles = useCharacterStore((s) => s.importDroppedFiles);
@@ -134,7 +111,6 @@ export function StudioBootstrap() {
     const [, setLocaleTick] = useState(0);
 
     const uiStyle: UiStyle = powerUser.ui_style ?? 'classic';
-    const basicMode = Boolean(powerUser.ui_basic_settings);
     const isModern = uiStyle === 'enhanced' || uiStyle === 'sidebar';
 
     useEffect(() => {
@@ -186,6 +162,8 @@ export function StudioBootstrap() {
             }
 
             await loadFromServer();
+            useQuickReplyStore.getState().syncSetsFromSettingsBundle(useSettingsStore.getState().quickReplyPresets);
+            useBackgroundStore.getState().syncActiveBackgroundFromState();
             const [ver, scriptList] = await Promise.all([
                 fetchVersion().catch(() => null),
                 fetchScriptsList().catch(() => []),
@@ -233,30 +211,6 @@ export function StudioBootstrap() {
         );
     }, [searchQuery]);
 
-    const handleLogout = async () => {
-        try {
-            await logoutUser();
-            router.replace('/login?noauto=1');
-        } catch (error) {
-            pushToast('error', error instanceof Error ? error.message : 'Logout failed', 'Account');
-        }
-    };
-
-    const handleThemeSelect = (themeName: string) => {
-        applyThemePreset(themeName);
-        pushToast('success', `Applied theme "${themeName}"`, 'UI Theme');
-    };
-
-    const handleStyleSelect = (nextStyle: UiStyle) => {
-        setUiStyle(nextStyle);
-        pushToast('info', `Interface style set to ${nextStyle}`, 'UX+');
-    };
-
-    const handleLanguageSelect = async (lang: string) => {
-        await setLanguage(lang);
-        pushToast('info', `Language switched to ${lang || 'Browser default'}`, 'Localization');
-    };
-
     const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
         if (!e.dataTransfer?.types?.includes('Files')) return;
         e.preventDefault();
@@ -282,9 +236,6 @@ export function StudioBootstrap() {
             void importDroppedFiles(files, { allowLorebooks: true });
         }
     };
-
-    const languages = getAvailableLanguages();
-    const activeLocale = getCurrentLocale();
 
     const shellClassName = [
         styles.shell,
@@ -417,130 +368,13 @@ export function StudioBootstrap() {
                             </div>
                         ) : activeDrawer === 'user-settings' ? (
                             <div className={styles.drawerBody}>
-                                <section id="ux-style-block" className={styles.settingGroup}>
-                                    <h3 className={styles.groupHeading}>{translate('Interface style')}</h3>
-                                    <div id="ux_style_switch" className={styles.styleGrid} role="radiogroup" aria-label="Interface style">
-                                        {UI_STYLE_OPTIONS.map((option) => {
-                                            const selected = uiStyle === option.id;
-                                            return (
-                                                <button
-                                                    key={option.id}
-                                                    type="button"
-                                                    role="radio"
-                                                    aria-checked={selected}
-                                                    className={`${styles.styleOption} ${selected ? styles.styleOptionActive : ''}`}
-                                                    onClick={() => handleStyleSelect(option.id)}
-                                                >
-                                                    <span className={styles.styleOptionHeader}>
-                                                        <span>{option.label}</span>
-                                                        {selected && <Check size={14} aria-hidden="true" />}
-                                                    </span>
-                                                    <span className={styles.styleOptionDesc}>{option.summary}</span>
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-
-                                    <label className={styles.checkboxRow}>
-                                        <input
-                                            type="checkbox"
-                                            checked={basicMode}
-                                            onChange={(e) => setBasicMode(e.target.checked)}
-                                        />
-                                        <span>Basic settings view (hide advanced controls)</span>
-                                    </label>
-
-                                    {powerUser.ui_checklist_dismissed && (
-                                        <button
-                                            type="button"
-                                            className={styles.secondaryBtn}
-                                            onClick={() => updatePowerUser({ ui_checklist_dismissed: false })}
-                                        >
-                                            Show welcome getting-started card
-                                        </button>
-                                    )}
-                                </section>
-
-                                <section className={styles.settingGroup}>
-                                    <h3 className={styles.groupHeading}>{translate('UI Theme')}</h3>
-                                    <label className={styles.field}>
-                                        <span className={styles.fieldLabel}>Theme preset ({themes.length} loaded)</span>
-                                        <select
-                                            className={styles.select}
-                                            value={powerUser.theme ?? ''}
-                                            onChange={(e) => handleThemeSelect(e.target.value)}
-                                        >
-                                            {!powerUser.theme && <option value="">Current colors</option>}
-                                            {themes.map((theme) => (
-                                                <option key={theme.name} value={theme.name}>
-                                                    {theme.name}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </label>
-                                </section>
-
-                                <section className={styles.settingGroup}>
-                                    <h3 className={styles.groupHeading}>Language</h3>
-                                    <label className={styles.field}>
-                                        <span className={styles.fieldLabel}>Interface locale</span>
-                                        <select
-                                            className={styles.select}
-                                            value={activeLocale}
-                                            onChange={(e) => void handleLanguageSelect(e.target.value)}
-                                        >
-                                            <option value="en">English (Default)</option>
-                                            {languages.map((lang) => (
-                                                <option key={lang.lang} value={lang.lang}>
-                                                    {lang.display}
-                                                </option>
-                                            ))}
-                                        </select>
-                                    </label>
-                                </section>
-
-                                <section className={styles.settingGroup}>
-                                    <h3 className={styles.groupHeading}>Account</h3>
-                                    <div className={styles.accountCard}>
-                                        <div>
-                                            <div className={styles.accountName}>{currentUser?.name ?? 'User'}</div>
-                                            <div className={styles.accountMeta}>
-                                                @{currentUser?.handle ?? 'default-user'}
-                                                {currentUser?.admin ? ' · Admin' : ''}
-                                            </div>
-                                        </div>
-                                        {enableAccounts && (
-                                            <button
-                                                type="button"
-                                                className={styles.secondaryBtn}
-                                                onClick={() => void handleLogout()}
-                                            >
-                                                <LogOut size={14} aria-hidden="true" />
-                                                Sign out
-                                            </button>
-                                        )}
-                                    </div>
-                                </section>
-
-                                <div className={styles.saveStatus}>
-                                    <div>
-                                        {saving
-                                            ? 'Saving settings...'
-                                            : saveError
-                                                ? `Save error: ${saveError}`
-                                                : `SillyTavern ${version?.pkgVersion ?? '1.20.1'} · synced`}
-                                    </div>
-                                </div>
+                                <UserSettingsDrawer />
                             </div>
-                        ) : (
+                        ) : activeDrawer === 'extensions' ? (
                             <div className={styles.drawerBody}>
-                                <p className={styles.placeholderCopy}>
-                                    This drawer is wired into the studio shell and scheduled for{' '}
-                                    <strong>{NAV_ITEMS.find((i) => i.id === activeDrawer)?.milestone}</strong>.
-                                    Need it now? Open <a href="/legacy">Legacy UI</a> while migration progresses.
-                                </p>
+                                <ExtensionsDrawer />
                             </div>
-                        )}
+                        ) : null}
                     </aside>
                 )}
 

@@ -25,8 +25,26 @@ import {
 } from '@/lib/macros';
 import { useLorebookInspectorStore } from '@/lib/lorebook-inspector';
 import { usePromptCacheStore } from '@/lib/prompt-cache-optimizer';
+import {
+    applyConnectionProfile,
+    getConnectionManagerSettings,
+} from '@/lib/extensions/connection-profiles';
+import {
+    generateImagePrompt,
+    speakText,
+    stopTtsPlayback,
+    translateText,
+    useExpressionsStore,
+} from '@/lib/extensions/media-extensions';
+import {
+    countTokensOnServer,
+    summarizeActiveChat,
+} from '@/lib/extensions/memory-vectors';
+import { useQuickReplyStore } from '@/lib/extensions/quick-replies';
+import { applyRegexScripts, regex_placement } from '@/lib/extensions/regex-engine';
 import { SlashCommandParser, executeSlashCommands } from '@/lib/slash-commands';
 import { accountStorage } from '@/lib/storage';
+import { useBackgroundStore } from '@/stores/useBackgroundStore';
 import { useCharacterStore } from '@/stores/useCharacterStore';
 import { useChatStore } from '@/stores/useChatStore';
 import { useConnectionStore } from '@/stores/useConnectionStore';
@@ -122,6 +140,24 @@ export interface SillyTavernBridgeContext {
     translate: typeof translate;
     getCurrentLocale: typeof getCurrentLocale;
     addLocaleData: typeof addLocaleData;
+    applyRegexScripts: typeof applyRegexScripts;
+    regex_placement: typeof regex_placement;
+    quickReplies: {
+        getSets: () => ReturnType<typeof useQuickReplyStore.getState>['sets'];
+        execute: ReturnType<typeof useQuickReplyStore.getState>['executeQuickReply'];
+    };
+    connectionProfiles: {
+        getSettings: typeof getConnectionManagerSettings;
+        apply: typeof applyConnectionProfile;
+    };
+    speakText: typeof speakText;
+    stopTtsPlayback: typeof stopTtsPlayback;
+    translateText: typeof translateText;
+    countTokensOnServer: typeof countTokensOnServer;
+    summarizeActiveChat: typeof summarizeActiveChat;
+    generateImagePrompt: typeof generateImagePrompt;
+    setExpression: (label: string) => void;
+    applyBackground: (filename: string, options?: { lockToChat?: boolean }) => void;
     uiRuntime: 'nextjs';
 }
 
@@ -254,6 +290,24 @@ export function getBridgeContext(): SillyTavernBridgeContext {
         translate,
         getCurrentLocale,
         addLocaleData,
+        applyRegexScripts,
+        regex_placement,
+        quickReplies: {
+            getSets: () => useQuickReplyStore.getState().sets,
+            execute: (item) => useQuickReplyStore.getState().executeQuickReply(item),
+        },
+        connectionProfiles: {
+            getSettings: getConnectionManagerSettings,
+            apply: applyConnectionProfile,
+        },
+        speakText,
+        stopTtsPlayback,
+        translateText,
+        countTokensOnServer,
+        summarizeActiveChat,
+        generateImagePrompt,
+        setExpression: (label) => useExpressionsStore.getState().setActiveExpression(label),
+        applyBackground: (filename, options) => useBackgroundStore.getState().applyBackground(filename, options),
         uiRuntime: 'nextjs',
     };
 }

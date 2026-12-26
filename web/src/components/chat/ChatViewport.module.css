@@ -1,10 +1,15 @@
 .container {
+    position: relative;
     flex: 1;
     min-height: 0;
     min-width: 0;
     display: flex;
     flex-direction: column;
     background: var(--st-surface-canvas);
+}
+
+:global(body.st-has-bg) .container {
+    background: transparent;
 }
 
 .chatHeader {
@@ -748,6 +753,74 @@
     color: var(--st-accent);
 }
 
+.quickReplyBar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.quickReplyBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--st-border-strong);
+    background: var(--st-surface-elevated);
+    color: var(--st-text-primary);
+    font-size: 0.78rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background var(--st-transition-fast), border-color var(--st-transition-fast);
+}
+
+.quickReplyBtn:hover {
+    background: var(--st-surface-active);
+    border-color: var(--st-accent);
+}
+
+.translationBox {
+    padding: 8px 10px;
+    border-radius: var(--st-radius-sm);
+    border-left: 2px solid var(--st-accent);
+    background: rgba(0, 0, 0, 0.22);
+    font-size: 0.88rem;
+    color: var(--st-text-primary);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.translationHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.72rem;
+    color: var(--st-text-muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.expressionOverlay {
+    position: absolute;
+    right: 18px;
+    bottom: 84px;
+    pointer-events: none;
+    z-index: 15;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    max-width: 240px;
+}
+
+.expressionSprite {
+    max-height: 280px;
+    max-width: 220px;
+    object-fit: contain;
+    filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.45));
+}
+
 @media (max-width: 680px) {
     .mes {
         padding: 11px 12px;
@@ -761,5 +834,9 @@
 
     .mesActions {
         opacity: 1;
+    }
+
+    .expressionOverlay {
+        display: none;
     }
 }

@@ -8,6 +8,10 @@
     color: var(--st-text-primary);
 }
 
+:global(body.st-has-bg) .shell {
+    background: color-mix(in srgb, var(--SmartThemeChatTintColor) 48%, transparent);
+}
+
 .shellSidebar {
     flex-direction: row;
 }

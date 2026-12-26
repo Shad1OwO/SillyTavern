@@ -7,6 +7,7 @@
  */
 
 import type { CharacterSummary, ChatMessage, ChatMetadataMap } from '@/types/sillytavern';
+import { applyRegexScripts, regex_placement } from '@/lib/extensions/regex-engine';
 import { substituteParams, type MacroEvalEnv } from '@/lib/macros';
 
 export interface PromptManagerEntry {
@@ -311,7 +312,12 @@ export function buildPrompt(input: PromptBuildInput): PromptBuildOutput {
 
     for (let i = visibleHistory.length - 1; i >= 0; i--) {
         const msg = visibleHistory[i];
-        const msgText = sub(msg.mes ?? '');
+        const depth = visibleHistory.length - 1 - i;
+        const msgText = applyRegexScripts(
+            sub(msg.mes ?? ''),
+            msg.is_user ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT,
+            { isPrompt: true, depth, character: input.character },
+        );
         const msgTokens = estimateTokens(msgText) + 4;
         if (chosenHistory.length > 0 && usedHistoryTokens + msgTokens > historyBudget) {
             break;

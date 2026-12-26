@@ -17,6 +17,7 @@ import {
     FolderClock,
     Gauge,
     GitBranch,
+    Languages,
     Menu,
     Paperclip,
     Pencil,
@@ -28,10 +29,22 @@ import {
     Trash2,
     UserCheck,
     Users,
+    Volume2,
     X,
 } from 'lucide-react';
-import type { ChatMessage } from '@/types/sillytavern';
+import type { CharacterSummary, ChatMessage } from '@/types/sillytavern';
 import { getCharacterThumbnailUrl, getPersonaThumbnailUrl } from '@/lib/api';
+import {
+    speakText,
+    translateText,
+    useExpressionsStore,
+    type ExpressionsSettings,
+} from '@/lib/extensions/media-extensions';
+import {
+    useQuickReplyStore,
+    type QuickReplyConfig,
+    type QuickReplyItem,
+} from '@/lib/extensions/quick-replies';
 import { formatMessageHtml } from '@/lib/formatter';
 import { useLorebookInspectorStore } from '@/lib/lorebook-inspector';
 import { usePromptCacheStore } from '@/lib/prompt-cache-optimizer';
@@ -41,6 +54,7 @@ import { useCharacterStore } from '@/stores/useCharacterStore';
 import { useChatStore } from '@/stores/useChatStore';
 import { useGenerationStore } from '@/stores/useGenerationStore';
 import { usePersonaStore } from '@/stores/usePersonaStore';
+import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useUiStore } from '@/stores/useUiStore';
 import styles from './ChatViewport.module.css';
 
@@ -95,6 +109,14 @@ export function ChatViewport() {
     const activePersonaName = usePersonaStore((s) => s.getActivePersonaName());
     const activePersonaAvatar = usePersonaStore((s) => s.getActivePersonaAvatar());
 
+    const regexScriptsRaw = useSettingsStore((s) => s.extensionSettings.regex);
+    const qrConfigRaw = useSettingsStore((s) => s.extensionSettings.quickReplyV2);
+    const exprSettingsRaw = useSettingsStore((s) => s.extensionSettings.expressions);
+    const qrSets = useQuickReplyStore((s) => s.sets);
+    const executeQuickReply = useQuickReplyStore((s) => s.executeQuickReply);
+    const activeSpritePath = useExpressionsStore((s) => s.activeSpritePath);
+    const activeSpriteLabel = useExpressionsStore((s) => s.activeLabel);
+
     const onlineStatus = useUiStore((s) => s.onlineStatus);
     const openDrawer = useUiStore((s) => s.openDrawer);
     const setChatManagerOpen = useUiStore((s) => s.setChatManagerOpen);
@@ -116,6 +138,28 @@ export function ChatViewport() {
         () => (groupId ? groups.find((g) => g.id === groupId) ?? null : null),
         [groupId, groups],
     );
+
+    const visibleQuickReplies = useMemo<QuickReplyItem[]>(() => {
+        const cfg = (qrConfigRaw && typeof qrConfigRaw === 'object' ? qrConfigRaw : {}) as Partial<QuickReplyConfig>;
+        if (cfg.isEnabled === false) return [];
+        const setList = Array.isArray(cfg.config?.setList) ? cfg.config.setList : [];
+        const activeNames = new Set(setList.filter((entry) => entry.isVisible).map((entry) => entry.set));
+        const items: QuickReplyItem[] = [];
+        for (const qrSet of qrSets) {
+            if (!activeNames.has(qrSet.name)) continue;
+            for (const q of qrSet.qrList) {
+                if (!q.isHidden && q.label.trim()) items.push(q);
+            }
+        }
+        return items;
+    }, [qrConfigRaw, qrSets]);
+
+    const expressionsEnabled = useMemo(() => {
+        const cfg = (exprSettingsRaw && typeof exprSettingsRaw === 'object'
+            ? exprSettingsRaw
+            : {}) as Partial<ExpressionsSettings>;
+        return cfg.enabled !== false;
+    }, [exprSettingsRaw]);
 
     const entityName = activeCharacter?.name ?? activeGroup?.name ?? 'Chat';
 
@@ -376,7 +420,10 @@ export function ChatViewport() {
                             <ChatMessageRow
                                 key={`${chatId}-${index}`}
                                 index={index}
+                                depth={messages.length - 1 - index}
                                 message={message}
+                                character={activeCharacter}
+                                regexVersion={regexScriptsRaw}
                                 isLast={index === messages.length - 1}
                                 canSwipeGenerate={isConnected && !isGenerating}
                                 isEditing={editingIndex === index}
@@ -446,8 +493,35 @@ export function ChatViewport() {
                 </div>
             </div>
 
+            {expressionsEnabled && activeSpritePath && (
+                <div className={styles.expressionOverlay} aria-hidden="true">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                        src={activeSpritePath}
+                        alt={activeSpriteLabel}
+                        className={styles.expressionSprite}
+                    />
+                </div>
+            )}
+
             <footer id="send_form" className={styles.composerWrap}>
                 <div className={styles.composerInner}>
+                    {visibleQuickReplies.length > 0 && (
+                        <div id="qr--bar" className={styles.quickReplyBar} role="toolbar" aria-label="Quick Replies">
+                            {visibleQuickReplies.map((qr) => (
+                                <button
+                                    key={`${qr.id}-${qr.label}`}
+                                    type="button"
+                                    className={styles.quickReplyBtn}
+                                    title={qr.title || qr.message}
+                                    onClick={() => void executeQuickReply(qr)}
+                                >
+                                    {qr.label}
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
                     {slashCompletions.length > 0 && (
                         <div className={styles.slashMenu} role="listbox" aria-label="Slash commands">
                             {slashCompletions.map((cmd, idx) => (
@@ -726,7 +800,10 @@ export function ChatViewport() {
 
 interface ChatMessageRowProps {
     index: number;
+    depth: number;
     message: ChatMessage;
+    character: CharacterSummary | null;
+    regexVersion: unknown;
     isLast: boolean;
     canSwipeGenerate: boolean;
     isEditing: boolean;
@@ -752,7 +829,10 @@ interface ChatMessageRowProps {
 
 function ChatMessageRow({
     index,
+    depth,
     message,
+    character,
+    regexVersion,
     isLast,
     canSwipeGenerate,
     isEditing,
@@ -776,16 +856,39 @@ function ChatMessageRow({
     onCheckpoint,
 }: ChatMessageRowProps) {
     const [swipePickerOpen, setSwipePickerOpen] = useState(false);
+    const [translatedText, setTranslatedText] = useState<string | null>(null);
+    const [translating, setTranslating] = useState(false);
 
-    const formatted = useMemo(
-        () =>
-            formatMessageHtml(message.mes ?? '', {
-                userName,
-                charName,
-                extraReasoning: message.extra?.reasoning,
-            }),
-        [message.mes, message.extra?.reasoning, userName, charName],
-    );
+    const formatted = useMemo(() => {
+        void regexVersion;
+        return formatMessageHtml(message.mes ?? '', {
+            userName,
+            charName,
+            extraReasoning: message.extra?.reasoning,
+            isUser: Boolean(message.is_user),
+            depth,
+            character,
+        });
+    }, [message.mes, message.extra?.reasoning, message.is_user, userName, charName, depth, character, regexVersion]);
+
+    const handleTranslateMessage = async () => {
+        if (translatedText !== null) {
+            setTranslatedText(null);
+            return;
+        }
+        if (!message.mes?.trim() || translating) return;
+        setTranslating(true);
+        try {
+            const out = await translateText(message.mes);
+            setTranslatedText(out || '(no translation)');
+        } catch (error) {
+            useUiStore
+                .getState()
+                .pushToast('error', error instanceof Error ? error.message : String(error), 'Translate');
+        } finally {
+            setTranslating(false);
+        }
+    };
 
     const swipeCount = getSwipeCount(message);
     const swipeIdx = getSwipeIndex(message);
@@ -837,6 +940,25 @@ function ChatMessageRow({
 
                     {!isEditing && (
                         <div className={styles.mesActions}>
+                            <button
+                                type="button"
+                                className={styles.mesActionBtn}
+                                onClick={() => void speakText(message.mes ?? '')}
+                                title="Speak message (TTS)"
+                                aria-label="Speak message"
+                            >
+                                <Volume2 size={13} aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                className={styles.mesActionBtn}
+                                onClick={() => void handleTranslateMessage()}
+                                disabled={translating}
+                                title={translatedText ? 'Hide translation' : 'Translate message'}
+                                aria-label="Translate message"
+                            >
+                                <Languages size={13} aria-hidden="true" />
+                            </button>
                             <button type="button" className={styles.mesActionBtn} onClick={onStartEdit} title="Edit message">
                                 <Pencil size={13} aria-hidden="true" />
                             </button>
@@ -893,6 +1015,23 @@ function ChatMessageRow({
                             className={styles.mesText}
                             dangerouslySetInnerHTML={{ __html: formatted.html }}
                         />
+
+                        {translatedText !== null && (
+                            <div className={styles.translationBox}>
+                                <div className={styles.translationHeader}>
+                                    <span>Translation</span>
+                                    <button
+                                        type="button"
+                                        className={styles.chipRemove}
+                                        onClick={() => setTranslatedText(null)}
+                                        aria-label="Hide translation"
+                                    >
+                                        <X size={12} aria-hidden="true" />
+                                    </button>
+                                </div>
+                                <div>{translatedText}</div>
+                            </div>
+                        )}
 
                         {message.extra?.file && (
                             <div className={styles.mesAttachment}>

@@ -44,6 +44,7 @@ export interface SettingsStoreState {
     contextTemplates: Record<string, unknown>[];
     syspromptTemplates: Record<string, unknown>[];
     reasoningTemplates: Record<string, unknown>[];
+    quickReplyPresets: Record<string, unknown>[];
     enableExtensions: boolean;
     enableExtensionsAutoUpdate: boolean;
     enableAccounts: boolean;
@@ -102,6 +103,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     contextTemplates: [],
     syspromptTemplates: [],
     reasoningTemplates: [],
+    quickReplyPresets: [],
     enableExtensions: true,
     enableExtensionsAutoUpdate: true,
     enableAccounts: false,
@@ -155,6 +157,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
             contextTemplates: Array.isArray(bundle.context) ? bundle.context : [],
             syspromptTemplates: Array.isArray(bundle.sysprompt) ? bundle.sysprompt : [],
             reasoningTemplates: Array.isArray(bundle.reasoning) ? bundle.reasoning : [],
+            quickReplyPresets: Array.isArray(bundle.quickReplyPresets) ? bundle.quickReplyPresets : [],
             enableExtensions: Boolean(bundle.enable_extensions),
             enableExtensionsAutoUpdate: Boolean(bundle.enable_extensions_auto_update),
             enableAccounts: Boolean(bundle.enable_accounts),

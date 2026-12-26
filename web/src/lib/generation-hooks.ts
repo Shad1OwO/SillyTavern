@@ -46,6 +46,26 @@ import {
     type WorldInfoData,
     type WorldInfoEntry,
 } from '@/lib/world-info-engine';
+import {
+    applyConnectionProfile,
+    getConnectionManagerSettings,
+} from '@/lib/extensions/connection-profiles';
+import {
+    generateImagePrompt,
+    getTtsSettings,
+    speakText,
+    translateText,
+    useExpressionsStore,
+} from '@/lib/extensions/media-extensions';
+import {
+    getMemorySettings,
+    queryAndInjectVectors,
+    summarizeActiveChat,
+    syncMemoryExtensionPrompt,
+} from '@/lib/extensions/memory-vectors';
+import { useQuickReplyStore } from '@/lib/extensions/quick-replies';
+import { useBackgroundStore } from '@/stores/useBackgroundStore';
+import { useCharacterStore } from '@/stores/useCharacterStore';
 import { useChatStore } from '@/stores/useChatStore';
 import { useConnectionStore } from '@/stores/useConnectionStore';
 import { registerBeforePromptHook, useGenerationStore } from '@/stores/useGenerationStore';
@@ -183,6 +203,12 @@ export function initMilestone3Hooks(): void {
                     useUiStore.getState().pushToast('error', `Script "${r.uid}" failed: ${r.error}`, 'Scripts');
                 }
             }
+        }
+
+        // Sync Memory summary and optional Vector RAG context before prompt assembly
+        syncMemoryExtensionPrompt();
+        if (!ctx.isDryRun) {
+            await queryAndInjectVectors();
         }
 
         return {
@@ -368,6 +394,36 @@ export function initMilestone3Hooks(): void {
     eventSource.on(event_types.MESSAGE_RECEIVED, attachToMessage);
     eventSource.on(event_types.MESSAGE_SWIPED, attachToMessage);
 
+    // Milestone 4: Auto-TTS, Expression classification, and Auto-Summarize on incoming AI messages
+    eventSource.on(event_types.MESSAGE_RECEIVED, (messageIdxRaw: unknown) => {
+        const messageIdx = Number(messageIdxRaw);
+        if (!Number.isInteger(messageIdx) || messageIdx < 0) return;
+        const chatState = useChatStore.getState();
+        const msg = chatState.messages[messageIdx];
+        if (!msg || msg.is_user || !msg.mes?.trim()) return;
+
+        const tts = getTtsSettings();
+        if (tts.enabled && tts.auto_generation) {
+            void speakText(msg.mes);
+        }
+
+        void useExpressionsStore.getState().classifyAndSetExpression(msg.mes);
+
+        const mem = getMemorySettings();
+        const genType = useGenerationStore.getState().generationType;
+        if (mem.enabled && mem.autoSummarize && mem.everyNMessages > 0 && genType !== 'quiet') {
+            const visibleCount = chatState.messages.filter((m) => !m.is_system).length;
+            if (visibleCount > 0 && visibleCount % mem.everyNMessages === 0) {
+                void summarizeActiveChat();
+            }
+        }
+    });
+
+    eventSource.on(event_types.SETTINGS_LOADED, () => {
+        useQuickReplyStore.getState().syncSetsFromSettingsBundle(useSettingsStore.getState().quickReplyPresets);
+        useBackgroundStore.getState().syncActiveBackgroundFromState();
+    });
+
     // 7. Reset per-generation transient state & record cache usage
     eventSource.on(event_types.GENERATION_STARTED, (_type: unknown, _opts: unknown, dryRun: unknown) => {
         if (dryRun) return;
@@ -401,9 +457,18 @@ export function initMilestone3Hooks(): void {
         clearPendingLorebookRecord();
         clearScriptOverrides();
         previousRequest = null;
+
+        useBackgroundStore.getState().syncActiveBackgroundFromState();
+        syncMemoryExtensionPrompt();
+
+        const chatState = useChatStore.getState();
+        const activeChar = chatState.characterAvatar
+            ? useCharacterStore.getState().characters.find((c) => c.avatar === chatState.characterAvatar)
+            : null;
+        void useExpressionsStore.getState().loadSpritesForCharacter(activeChar?.name ?? '');
     });
 
-    // 8. Register Milestone 3 STscript commands
+    // 8. Register Milestone 3 & 4 STscript commands
     SlashCommandParser.addCommandObject({
         name: 'lorebook-inspector',
         aliases: ['wi-inspector'],
@@ -445,6 +510,79 @@ export function initMilestone3Hooks(): void {
             const out = active.join(', ');
             useUiStore.getState().pushToast('info', out || 'No global lorebooks active.', 'World Info');
             return out;
+        },
+    });
+
+    SlashCommandParser.addCommandObject({
+        name: 'profile',
+        helpString: 'Lists or switches Connection Profiles by name.',
+        callback: async (_args, value) => {
+            const cfg = getConnectionManagerSettings();
+            const targetName = String(value ?? '').trim();
+            if (!targetName) {
+                const names = cfg.profiles.map((p) => p.name).join(', ');
+                useUiStore.getState().pushToast('info', names || 'No connection profiles saved.', 'Connection Profiles');
+                return names;
+            }
+            const found = cfg.profiles.find((p) => p.name.toLowerCase() === targetName.toLowerCase());
+            if (!found) {
+                useUiStore.getState().pushToast('warning', `Profile "${targetName}" not found.`, 'Connection Profiles');
+                return '';
+            }
+            await applyConnectionProfile(found.id, true);
+            return found.name;
+        },
+    });
+
+    SlashCommandParser.addCommandObject({
+        name: 'summarize',
+        helpString: 'Generates or updates the chat summary via the Summarize extension.',
+        callback: async () => summarizeActiveChat(),
+    });
+
+    SlashCommandParser.addCommandObject({
+        name: 'speak',
+        aliases: ['tts'],
+        helpString: 'Narrates text using the active Text-to-Speech provider.',
+        callback: async (_args, value) => {
+            const text = String(value ?? '').trim();
+            if (text) await speakText(text);
+            return text;
+        },
+    });
+
+    SlashCommandParser.addCommandObject({
+        name: 'imagine',
+        aliases: ['sd'],
+        helpString: 'Generates an image using the configured Image Generation provider.',
+        callback: async (_args, value) => {
+            const prompt = String(value ?? '').trim();
+            if (!prompt) return '';
+            const url = await generateImagePrompt(prompt);
+            return url ?? '';
+        },
+    });
+
+    SlashCommandParser.addCommandObject({
+        name: 'translate',
+        helpString: 'Translates text using the configured Translate provider.',
+        callback: async (args, value) => {
+            const text = String(value ?? '').trim();
+            if (!text) return '';
+            const target = typeof args.target === 'string' ? args.target : undefined;
+            const out = await translateText(text, target);
+            useUiStore.getState().pushToast('info', out || 'No translation returned.', 'Translate');
+            return out;
+        },
+    });
+
+    SlashCommandParser.addCommandObject({
+        name: 'bg',
+        helpString: 'Sets or clears the active background image by filename.',
+        callback: (_args, value) => {
+            const file = String(value ?? '').trim();
+            useBackgroundStore.getState().applyBackground(file);
+            return file;
         },
     });
 }

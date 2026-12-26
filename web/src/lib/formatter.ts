@@ -9,6 +9,8 @@
 
 import showdown from 'showdown';
 import DOMPurify from 'dompurify';
+import type { CharacterSummary } from '@/types/sillytavern';
+import { applyRegexScripts, regex_placement } from '@/lib/extensions/regex-engine';
 
 const converter = new showdown.Converter({
     tables: true,
@@ -42,7 +44,6 @@ export function extractInlineReasoning(rawText: string): { content: string; reas
 
 /**
  * Basic display-time substitution for {{user}} and {{char}} (case-insensitive).
- * Full Macro Engine v2 replaces this in Milestone 2 while keeping the same helper contract.
  */
 export function substituteBasicMacros(
     text: string,
@@ -70,7 +71,8 @@ function highlightQuotesInHtml(html: string): string {
 }
 
 /**
- * Formats a SillyTavern chat message into sanitized HTML + extracted reasoning text.
+ * Formats a SillyTavern chat message into sanitized HTML + extracted reasoning text,
+ * applying Regex extension rules (`markdownOnly` / display) before Markdown conversion.
  */
 export function formatMessageHtml(
     rawText: string,
@@ -79,15 +81,39 @@ export function formatMessageHtml(
         charName?: string;
         extraReasoning?: string;
         enableQuoteHighlight?: boolean;
+        isUser?: boolean;
+        depth?: number;
+        character?: CharacterSummary | null;
     } = {},
 ): FormattedMessageResult {
-    const { userName, charName, extraReasoning, enableQuoteHighlight = true } = options;
+    const {
+        userName,
+        charName,
+        extraReasoning,
+        enableQuoteHighlight = true,
+        isUser = false,
+        depth = 0,
+        character = null,
+    } = options;
 
     const extracted = extractInlineReasoning(rawText ?? '');
-    const reasoning = (extraReasoning?.trim() || extracted.reasoning || null);
-    const substituted = substituteBasicMacros(extracted.content, { userName, charName });
+    const rawReasoning = extraReasoning?.trim() || extracted.reasoning || null;
+    const reasoning = rawReasoning
+        ? applyRegexScripts(rawReasoning, regex_placement.REASONING, {
+              isMarkdown: true,
+              depth,
+              character,
+          })
+        : null;
 
-    let html = converter.makeHtml(substituted);
+    const substituted = substituteBasicMacros(extracted.content, { userName, charName });
+    const regexed = applyRegexScripts(
+        substituted,
+        isUser ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT,
+        { isMarkdown: true, depth, character },
+    );
+
+    let html = converter.makeHtml(regexed);
     if (enableQuoteHighlight) {
         html = highlightQuotesInHtml(html);
     }

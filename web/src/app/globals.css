@@ -76,6 +76,14 @@ body {
     -moz-osx-font-smoothing: grayscale;
 }
 
+body.st-has-bg {
+    background-image: var(--st-active-bg-image);
+    background-size: var(--st-active-bg-size, cover);
+    background-repeat: var(--st-active-bg-repeat, no-repeat);
+    background-position: center center;
+    background-attachment: fixed;
+}
+
 a {
     color: var(--st-accent);
     text-decoration: none;
