@@ -54,6 +54,7 @@ import cacheBuster from './middleware/cacheBuster.js';
 import corsProxyMiddleware from './middleware/corsProxy.js';
 import hostWhitelistMiddleware from './middleware/hostWhitelist.js';
 import userCssMiddleware from './middleware/userCss.js';
+import { createNextUiAdapter } from './middleware/nextUi.js';
 import {
     getVersion,
     color,
@@ -208,9 +209,27 @@ if (!cliArgs.disableCsrf) {
     });
 }
 
+/** @type {{ handle: import('express').RequestHandler, close: () => Promise<void> } | null} */
+let nextUiAdapter = null;
+
 // Static files
 // Host index page
-app.get('/', cacheBuster.middleware, (request, response) => {
+app.get('/', cacheBuster.middleware, (request, response, next) => {
+    if (shouldRedirectToLogin(request)) {
+        const query = request.url.split('?')[1];
+        const redirectUrl = query ? `/login?${query}` : '/login';
+        return response.redirect(redirectUrl);
+    }
+
+    if (nextUiAdapter) {
+        return nextUiAdapter.handle(request, response, next);
+    }
+
+    return response.sendFile('index.html', { root: path.join(serverDirectory, 'public') });
+});
+
+// Explicit fallback to legacy UI during Next.js migration
+app.get('/legacy', cacheBuster.middleware, (request, response) => {
     if (shouldRedirectToLogin(request)) {
         const query = request.url.split('?')[1];
         const redirectUrl = query ? `/login?${query}` : '/login';
@@ -231,8 +250,21 @@ app.get('/callback/:source?', (request, response) => {
     return response.redirect(307, path);
 });
 
-// Host login page
-app.get('/login', loginPageMiddleware);
+// Host login page (delegates to Next.js /login when --nextUi is active)
+app.get('/login', loginPageMiddleware, (request, response, next) => {
+    if (nextUiAdapter) {
+        return nextUiAdapter.handle(request, response, next);
+    }
+    return next();
+});
+
+// Next.js static chunks & assets when mounted in Express (app.all preserves the /_next prefix in request.url)
+app.all('/_next/*', (request, response, next) => {
+    if (nextUiAdapter) {
+        return nextUiAdapter.handle(request, response, next);
+    }
+    return next();
+});
 
 // Host frontend assets
 const webpackMiddleware = getWebpackServeMiddleware();
@@ -321,6 +353,9 @@ async function preSetupTasks() {
         if (typeof cleanupPlugins === 'function') {
             await cleanupPlugins();
         }
+        if (nextUiAdapter) {
+            await nextUiAdapter.close();
+        }
         diskCache.dispose();
         setWindowTitle(consoleTitle);
         process.exit();
@@ -354,6 +389,11 @@ async function preSetupTasks() {
 
     // Wait for frontend libs to compile
     await webpackMiddleware.runWebpackCompiler({ pruneCache: true });
+
+    // Mount built Next.js frontend when --nextUi is enabled
+    if (cliArgs.nextUi) {
+        nextUiAdapter = await createNextUiAdapter({ dev: false });
+    }
 }
 
 /**

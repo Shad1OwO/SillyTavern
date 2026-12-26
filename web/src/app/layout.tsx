@@ -1,0 +1,38 @@
+import type { Metadata } from 'next';
+import { Noto_Sans, Noto_Sans_Mono } from 'next/font/google';
+import { ToastHost } from '@/components/ToastHost';
+import './globals.css';
+
+const notoSans = Noto_Sans({
+    subsets: ['latin'],
+    weight: ['400', '500', '600', '700'],
+    variable: '--font-noto-sans',
+    display: 'swap',
+});
+
+const notoMono = Noto_Sans_Mono({
+    subsets: ['latin'],
+    weight: ['400', '500', '600'],
+    variable: '--font-noto-mono',
+    display: 'swap',
+});
+
+export const metadata: Metadata = {
+    title: 'SillyTavern UX+',
+    description: 'SillyTavern 1.20.1 + UX+ Next.js frontend workspace for LLM chat, characters, World Info, JavaScript scripts, and prompt caching.',
+};
+
+export default function RootLayout({
+    children,
+}: Readonly<{
+    children: React.ReactNode;
+}>) {
+    return (
+        <html lang="en" className={`${notoSans.variable} ${notoMono.variable}`}>
+            <body>
+                {children}
+                <ToastHost />
+            </body>
+        </html>
+    );
+}

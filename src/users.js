@@ -1097,7 +1097,7 @@ export function requireLoginMiddleware(request, response, next) {
  * @param {import('express').Request} request Request object
  * @param {import('express').Response} response Response object
  */
-export async function loginPageMiddleware(request, response) {
+export async function loginPageMiddleware(request, response, next) {
     if (!ENABLE_ACCOUNTS) {
         console.log('User accounts are disabled. Redirecting to index page.');
         return response.redirect('/');
@@ -1112,6 +1112,10 @@ export async function loginPageMiddleware(request, response) {
         }
     } catch (error) {
         console.error('Error during auto-login:', error);
+    }
+
+    if (globalThis.COMMAND_LINE_ARGS?.nextUi && typeof next === 'function') {
+        return next();
     }
 
     return response.sendFile('login.html', { root: path.join(serverDirectory, 'public') });
