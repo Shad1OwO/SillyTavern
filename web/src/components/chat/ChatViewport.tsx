@@ -1,0 +1,822 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+    ArrowLeft,
+    Bookmark,
+    Check,
+    CheckSquare,
+    ChevronLeft,
+    ChevronRight,
+    Copy,
+    Eye,
+    EyeOff,
+    FolderClock,
+    GitBranch,
+    Menu,
+    Paperclip,
+    Pencil,
+    Plus,
+    Send,
+    Sparkles,
+    Trash2,
+    Users,
+    X,
+} from 'lucide-react';
+import type { ChatMessage } from '@/types/sillytavern';
+import { getCharacterThumbnailUrl, getPersonaThumbnailUrl } from '@/lib/api';
+import { formatMessageHtml } from '@/lib/formatter';
+import { getSwipeCount, getSwipeIndex } from '@/lib/swipes';
+import { useCharacterStore } from '@/stores/useCharacterStore';
+import { useChatStore } from '@/stores/useChatStore';
+import { usePersonaStore } from '@/stores/usePersonaStore';
+import { useUiStore } from '@/stores/useUiStore';
+import styles from './ChatViewport.module.css';
+
+export function ChatViewport() {
+    const mode = useChatStore((s) => s.mode);
+    const characterAvatar = useChatStore((s) => s.characterAvatar);
+    const groupId = useChatStore((s) => s.groupId);
+    const chatId = useChatStore((s) => s.chatId);
+    const metadata = useChatStore((s) => s.metadata);
+    const messages = useChatStore((s) => s.messages);
+    const loadingChat = useChatStore((s) => s.loadingChat);
+    const savingChat = useChatStore((s) => s.savingChat);
+
+    const editingIndex = useChatStore((s) => s.editingIndex);
+    const bulkEditMode = useChatStore((s) => s.bulkEditMode);
+    const selectedIndices = useChatStore((s) => s.selectedIndices);
+    const pendingAttachments = useChatStore((s) => s.pendingAttachments);
+    const composerText = useChatStore((s) => s.composerText);
+
+    const startNewChat = useChatStore((s) => s.startNewChat);
+    const renameCurrentChat = useChatStore((s) => s.renameCurrentChat);
+    const createBranchAt = useChatStore((s) => s.createBranchAt);
+    const backToParentChat = useChatStore((s) => s.backToParentChat);
+    const closeToWelcome = useChatStore((s) => s.closeToWelcome);
+    const sendUserMessage = useChatStore((s) => s.sendUserMessage);
+    const editMessage = useChatStore((s) => s.editMessage);
+    const toggleHideMessage = useChatStore((s) => s.toggleHideMessage);
+    const deleteMessage = useChatStore((s) => s.deleteMessage);
+    const swipeMessage = useChatStore((s) => s.swipeMessage);
+    const addMessageSwipe = useChatStore((s) => s.addMessageSwipe);
+    const deleteMessageSwipe = useChatStore((s) => s.deleteMessageSwipe);
+    const setComposerText = useChatStore((s) => s.setComposerText);
+    const setEditingIndex = useChatStore((s) => s.setEditingIndex);
+    const toggleBulkEdit = useChatStore((s) => s.toggleBulkEdit);
+    const toggleSelectIndex = useChatStore((s) => s.toggleSelectIndex);
+    const deleteSelectedMessages = useChatStore((s) => s.deleteSelectedMessages);
+    const toggleHideSelectedMessages = useChatStore((s) => s.toggleHideSelectedMessages);
+    const attachFiles = useChatStore((s) => s.attachFiles);
+    const removePendingAttachment = useChatStore((s) => s.removePendingAttachment);
+
+    const characters = useCharacterStore((s) => s.characters);
+    const groups = useCharacterStore((s) => s.groups);
+    const openCharacterEditor = useCharacterStore((s) => s.openCharacterEditor);
+    const openGroupEditor = useCharacterStore((s) => s.openGroupEditor);
+
+    const activePersonaName = usePersonaStore((s) => s.getActivePersonaName());
+    const activePersonaAvatar = usePersonaStore((s) => s.getActivePersonaAvatar());
+
+    const openDrawer = useUiStore((s) => s.openDrawer);
+    const setChatManagerOpen = useUiStore((s) => s.setChatManagerOpen);
+    const showConfirm = useUiStore((s) => s.showConfirm);
+    const showInput = useUiStore((s) => s.showInput);
+    const pushToast = useUiStore((s) => s.pushToast);
+
+    const [optionsOpen, setOptionsOpen] = useState(false);
+    const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+    const activeCharacter = useMemo(
+        () => (characterAvatar ? characters.find((c) => c.avatar === characterAvatar) ?? null : null),
+        [characterAvatar, characters],
+    );
+    const activeGroup = useMemo(
+        () => (groupId ? groups.find((g) => g.id === groupId) ?? null : null),
+        [groupId, groups],
+    );
+
+    const entityName = activeCharacter?.name ?? activeGroup?.name ?? 'Chat';
+
+    useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }, [messages.length, chatId]);
+
+    const handleSend = async () => {
+        if (!composerText.trim() && pendingAttachments.length === 0) return;
+        await sendUserMessage();
+    };
+
+    const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            void handleSend();
+        }
+    };
+
+    const handleRenameChat = async () => {
+        setOptionsOpen(false);
+        const nextName = await showInput({
+            title: 'Rename Chat',
+            message: 'Enter a new filename for this chat.',
+            defaultValue: chatId ?? '',
+            okText: 'Rename',
+        });
+        if (nextName?.trim()) {
+            await renameCurrentChat(nextName.trim());
+        }
+    };
+
+    const handleAttachClick = () => {
+        const input = document.createElement('input');
+        input.type = 'file';
+        input.multiple = true;
+        input.onchange = () => {
+            if (input.files && input.files.length > 0) {
+                void attachFiles(Array.from(input.files));
+            }
+        };
+        input.click();
+    };
+
+    return (
+        <div className={styles.container}>
+            <header className={styles.chatHeader}>
+                <div className={styles.chatHeaderLeft}>
+                    <button
+                        type="button"
+                        className={styles.iconBtn}
+                        onClick={closeToWelcome}
+                        title="Close chat and return to Welcome Screen"
+                        aria-label="Back to welcome screen"
+                    >
+                        <ArrowLeft size={17} aria-hidden="true" />
+                    </button>
+
+                    <span className={styles.headerAvatar}>
+                        {mode === 'group' ? (
+                            <Users size={18} aria-hidden="true" />
+                        ) : (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                                src={getCharacterThumbnailUrl(characterAvatar ?? '')}
+                                alt=""
+                                className={styles.avatarImg}
+                            />
+                        )}
+                    </span>
+
+                    <div className={styles.headerTitleBlock}>
+                        <h1 className={styles.headerTitle}>{entityName}</h1>
+                        <button
+                            type="button"
+                            className={styles.chatFileLink}
+                            onClick={() => setChatManagerOpen(true)}
+                            title="Manage or switch chat files"
+                        >
+                            <span>{chatId ?? 'Untitled chat'}</span>
+                            {savingChat && <span className={styles.savingBadge}>Saving...</span>}
+                        </button>
+                    </div>
+                </div>
+
+                <div className={styles.chatHeaderActions}>
+                    {metadata.main_chat && (
+                        <button
+                            id="option_back_to_main"
+                            type="button"
+                            className={styles.smallBtn}
+                            onClick={() => void backToParentChat()}
+                            title={`Back to parent chat (${metadata.main_chat})`}
+                        >
+                            <GitBranch size={14} aria-hidden="true" />
+                            Parent chat
+                        </button>
+                    )}
+
+                    <button
+                        type="button"
+                        className={styles.iconBtn}
+                        onClick={() => void startNewChat()}
+                        title="Start a new chat"
+                        aria-label="Start new chat"
+                    >
+                        <Plus size={16} aria-hidden="true" />
+                    </button>
+
+                    <button
+                        type="button"
+                        className={styles.iconBtn}
+                        onClick={() => setChatManagerOpen(true)}
+                        title="Manage chat files"
+                        aria-label="Manage chat files"
+                    >
+                        <FolderClock size={16} aria-hidden="true" />
+                    </button>
+
+                    <button
+                        type="button"
+                        className={`${styles.iconBtn} ${bulkEditMode ? styles.iconBtnActive : ''}`}
+                        onClick={toggleBulkEdit}
+                        title="Bulk edit messages"
+                        aria-pressed={bulkEditMode}
+                    >
+                        <CheckSquare size={16} aria-hidden="true" />
+                    </button>
+
+                    <button
+                        type="button"
+                        className={styles.iconBtn}
+                        onClick={() => {
+                            if (characterAvatar) openCharacterEditor(characterAvatar);
+                            else if (groupId) openGroupEditor(groupId);
+                            openDrawer('characters');
+                        }}
+                        title="Edit character or group"
+                        aria-label="Edit character"
+                    >
+                        <Pencil size={15} aria-hidden="true" />
+                    </button>
+                </div>
+            </header>
+
+            {bulkEditMode && (
+                <div className={styles.bulkBar} role="region" aria-label="Bulk edit controls">
+                    <span className={styles.bulkCount}>{selectedIndices.length} selected</span>
+                    <div className={styles.bulkActions}>
+                        <button
+                            type="button"
+                            className={styles.smallBtn}
+                            disabled={selectedIndices.length === 0}
+                            onClick={() => void toggleHideSelectedMessages()}
+                        >
+                            <EyeOff size={13} aria-hidden="true" />
+                            Hide / Unhide
+                        </button>
+                        <button
+                            type="button"
+                            className={styles.dangerSmallBtn}
+                            disabled={selectedIndices.length === 0}
+                            onClick={async () => {
+                                const ok = await showConfirm({
+                                    title: 'Delete selected messages',
+                                    message: `Delete ${selectedIndices.length} selected message(s)?`,
+                                    okText: 'Delete',
+                                    danger: true,
+                                });
+                                if (ok) await deleteSelectedMessages();
+                            }}
+                        >
+                            <Trash2 size={13} aria-hidden="true" />
+                            Delete
+                        </button>
+                        <button type="button" className={styles.smallBtn} onClick={toggleBulkEdit}>
+                            Done
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            <div id="chat" className={styles.messageScroller}>
+                <div className={styles.sheld}>
+                    {loadingChat ? (
+                        <div className={styles.emptyChat}>Loading chat messages...</div>
+                    ) : messages.length === 0 ? (
+                        <div className={styles.emptyChat}>
+                            No messages yet. Type below to begin chatting with <strong>{entityName}</strong>.
+                        </div>
+                    ) : (
+                        messages.map((message, index) => (
+                            <ChatMessageRow
+                                key={`${chatId}-${index}`}
+                                index={index}
+                                message={message}
+                                isLast={index === messages.length - 1}
+                                isEditing={editingIndex === index}
+                                bulkEditMode={bulkEditMode}
+                                isSelected={selectedIndices.includes(index)}
+                                userName={activePersonaName}
+                                charName={entityName}
+                                userAvatar={activePersonaAvatar}
+                                charAvatar={characterAvatar}
+                                onToggleSelect={() => toggleSelectIndex(index)}
+                                onStartEdit={() => setEditingIndex(index)}
+                                onCancelEdit={() => setEditingIndex(null)}
+                                onSaveEdit={(nextText, nextReasoning) =>
+                                    void editMessage(index, nextText, nextReasoning)
+                                }
+                                onToggleHide={() => void toggleHideMessage(index)}
+                                onCopy={() => {
+                                    void navigator.clipboard?.writeText(message.mes ?? '');
+                                    pushToast('info', 'Message copied to clipboard.');
+                                }}
+                                onDelete={async (deleteFollowing) => {
+                                    const ok = await showConfirm({
+                                        title: deleteFollowing ? 'Delete message and following' : 'Delete message',
+                                        message: deleteFollowing
+                                            ? `Delete message #${index + 1} and all ${messages.length - index - 1} message(s) after it?`
+                                            : `Delete message #${index + 1}?`,
+                                        okText: 'Delete',
+                                        danger: true,
+                                    });
+                                    if (ok) await deleteMessage(index, deleteFollowing);
+                                }}
+                                onSwipe={(target) => void swipeMessage(index, target)}
+                                onAddSwipe={async () => {
+                                    const draft = await showInput({
+                                        title: 'Add swipe variant',
+                                        message: 'Enter text for the new swipe alternative (LLM swipe generation arrives in Milestone 2).',
+                                        defaultValue: '',
+                                        okText: 'Add Swipe',
+                                    });
+                                    if (draft !== null) {
+                                        await addMessageSwipe(index, draft);
+                                    }
+                                }}
+                                onDeleteSwipe={async () => {
+                                    const ok = await showConfirm({
+                                        title: 'Delete swipe',
+                                        message: 'Remove the currently visible swipe variant?',
+                                        okText: 'Delete',
+                                        danger: true,
+                                    });
+                                    if (ok) await deleteMessageSwipe(index);
+                                }}
+                                onBranch={() => void createBranchAt(index, true)}
+                                onCheckpoint={() => void createBranchAt(index, false)}
+                            />
+                        ))
+                    )}
+                    <div ref={messagesEndRef} />
+                </div>
+            </div>
+
+            <footer id="send_form" className={styles.composerWrap}>
+                <div className={styles.composerInner}>
+                    {pendingAttachments.length > 0 && (
+                        <div className={styles.attachmentsBar}>
+                            {pendingAttachments.map((att, idx) => (
+                                <span key={`${att.name}-${idx}`} className={styles.attachmentChip}>
+                                    <Paperclip size={12} aria-hidden="true" />
+                                    <span className={styles.attachmentName}>{att.name}</span>
+                                    <button
+                                        type="button"
+                                        className={styles.chipRemove}
+                                        onClick={() => removePendingAttachment(idx)}
+                                        aria-label={`Remove attachment ${att.name}`}
+                                    >
+                                        <X size={11} aria-hidden="true" />
+                                    </button>
+                                </span>
+                            ))}
+                        </div>
+                    )}
+
+                    <div className={styles.composerRow}>
+                        <div className={styles.optionsAnchor}>
+                            <button
+                                id="options_button"
+                                type="button"
+                                className={styles.composerIconBtn}
+                                onClick={() => setOptionsOpen((v) => !v)}
+                                title="Chat options"
+                                aria-expanded={optionsOpen}
+                                aria-label="Chat options"
+                            >
+                                <Menu size={18} aria-hidden="true" />
+                            </button>
+
+                            {optionsOpen && (
+                                <div id="options" className={styles.optionsMenu} role="menu">
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className={styles.optionItem}
+                                        onClick={() => {
+                                            setOptionsOpen(false);
+                                            void startNewChat();
+                                        }}
+                                    >
+                                        <Plus size={14} aria-hidden="true" />
+                                        Start new chat
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className={styles.optionItem}
+                                        onClick={() => {
+                                            setOptionsOpen(false);
+                                            setChatManagerOpen(true);
+                                        }}
+                                    >
+                                        <FolderClock size={14} aria-hidden="true" />
+                                        Manage chat files
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className={styles.optionItem}
+                                        onClick={() => void handleRenameChat()}
+                                    >
+                                        <Pencil size={14} aria-hidden="true" />
+                                        Rename chat
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className={styles.optionItem}
+                                        onClick={() => {
+                                            setOptionsOpen(false);
+                                            toggleBulkEdit();
+                                        }}
+                                    >
+                                        <CheckSquare size={14} aria-hidden="true" />
+                                        Bulk edit messages
+                                    </button>
+                                    {metadata.main_chat && (
+                                        <button
+                                            type="button"
+                                            role="menuitem"
+                                            className={styles.optionItem}
+                                            onClick={() => {
+                                                setOptionsOpen(false);
+                                                void backToParentChat();
+                                            }}
+                                        >
+                                            <GitBranch size={14} aria-hidden="true" />
+                                            Back to parent chat
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        role="menuitem"
+                                        className={styles.optionItem}
+                                        onClick={() => {
+                                            setOptionsOpen(false);
+                                            closeToWelcome();
+                                        }}
+                                    >
+                                        <ArrowLeft size={14} aria-hidden="true" />
+                                        Close chat
+                                    </button>
+                                </div>
+                            )}
+                        </div>
+
+                        <button
+                            type="button"
+                            className={styles.composerIconBtn}
+                            onClick={handleAttachClick}
+                            title="Attach file"
+                            aria-label="Attach file"
+                        >
+                            <Paperclip size={18} aria-hidden="true" />
+                        </button>
+
+                        <textarea
+                            id="send_textarea"
+                            className={styles.textarea}
+                            rows={1}
+                            placeholder={`Message ${entityName}... (Enter to send, Shift+Enter for newline)`}
+                            value={composerText}
+                            onChange={(e) => setComposerText(e.target.value)}
+                            onKeyDown={handleComposerKeyDown}
+                        />
+
+                        <button
+                            id="send_but"
+                            type="button"
+                            className={styles.sendBtn}
+                            onClick={() => void handleSend()}
+                            disabled={!composerText.trim() && pendingAttachments.length === 0}
+                            title="Send message"
+                            aria-label="Send message"
+                        >
+                            <Send size={17} aria-hidden="true" />
+                        </button>
+                    </div>
+                </div>
+            </footer>
+        </div>
+    );
+}
+
+interface ChatMessageRowProps {
+    index: number;
+    message: ChatMessage;
+    isLast: boolean;
+    isEditing: boolean;
+    bulkEditMode: boolean;
+    isSelected: boolean;
+    userName: string;
+    charName: string;
+    userAvatar: string;
+    charAvatar: string | null;
+    onToggleSelect: () => void;
+    onStartEdit: () => void;
+    onCancelEdit: () => void;
+    onSaveEdit: (nextText: string, nextReasoning?: string) => void;
+    onToggleHide: () => void;
+    onCopy: () => void;
+    onDelete: (deleteFollowing: boolean) => void;
+    onSwipe: (target: 'left' | 'right' | number) => void;
+    onAddSwipe: () => void;
+    onDeleteSwipe: () => void;
+    onBranch: () => void;
+    onCheckpoint: () => void;
+}
+
+function ChatMessageRow({
+    index,
+    message,
+    isLast,
+    isEditing,
+    bulkEditMode,
+    isSelected,
+    userName,
+    charName,
+    userAvatar,
+    charAvatar,
+    onToggleSelect,
+    onStartEdit,
+    onCancelEdit,
+    onSaveEdit,
+    onToggleHide,
+    onCopy,
+    onDelete,
+    onSwipe,
+    onAddSwipe,
+    onDeleteSwipe,
+    onBranch,
+    onCheckpoint,
+}: ChatMessageRowProps) {
+    const [swipePickerOpen, setSwipePickerOpen] = useState(false);
+
+    const formatted = useMemo(
+        () =>
+            formatMessageHtml(message.mes ?? '', {
+                userName,
+                charName,
+                extraReasoning: message.extra?.reasoning,
+            }),
+        [message.mes, message.extra?.reasoning, userName, charName],
+    );
+
+    const swipeCount = getSwipeCount(message);
+    const swipeIdx = getSwipeIndex(message);
+    const showSwipes = !message.is_user && (swipeCount > 1 || isLast || index === 0);
+
+    const avatarSrc = message.force_avatar
+        ? message.force_avatar
+        : message.is_user
+            ? getPersonaThumbnailUrl(userAvatar)
+            : getCharacterThumbnailUrl(message.original_avatar ?? charAvatar ?? '');
+
+    return (
+        <article
+            className={`${styles.mes} ${message.is_user ? styles.mesUser : styles.mesBot} ${message.is_system ? styles.mesHidden : ''} ${isSelected ? styles.mesSelected : ''}`}
+            data-mes-id={index}
+        >
+            {bulkEditMode && (
+                <label className={styles.bulkCheck}>
+                    <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={onToggleSelect}
+                        aria-label={`Select message ${index + 1}`}
+                    />
+                </label>
+            )}
+
+            <div className={styles.mesAvatar}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={avatarSrc} alt="" className={styles.avatarImg} />
+            </div>
+
+            <div className={styles.mesContentCol}>
+                <div className={styles.mesHeader}>
+                    <div className={styles.mesIdentity}>
+                        <span className={styles.mesName}>{message.name}</span>
+                        <span className={styles.mesNum}>#{index}</span>
+                        {message.send_date && (
+                            <span className={styles.mesDate}>{String(message.send_date)}</span>
+                        )}
+                        {message.extra?.model && (
+                            <span className={styles.mesModel}>{message.extra.model}</span>
+                        )}
+                        {message.is_system && (
+                            <span className={styles.hiddenBadge}>Hidden from prompt</span>
+                        )}
+                    </div>
+
+                    {!isEditing && (
+                        <div className={styles.mesActions}>
+                            <button type="button" className={styles.mesActionBtn} onClick={onStartEdit} title="Edit message">
+                                <Pencil size={13} aria-hidden="true" />
+                            </button>
+                            <button type="button" className={styles.mesActionBtn} onClick={onCopy} title="Copy text">
+                                <Copy size={13} aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                className={styles.mesActionBtn}
+                                onClick={onToggleHide}
+                                title={message.is_system ? 'Unhide in prompt' : 'Hide from prompt'}
+                            >
+                                {message.is_system ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+                            </button>
+                            <button type="button" className={styles.mesActionBtn} onClick={onBranch} title="Branch chat here">
+                                <GitBranch size={13} aria-hidden="true" />
+                            </button>
+                            <button type="button" className={styles.mesActionBtn} onClick={onCheckpoint} title="Create checkpoint">
+                                <Bookmark size={13} aria-hidden="true" />
+                            </button>
+                            <button
+                                type="button"
+                                className={styles.mesActionDanger}
+                                onClick={() => onDelete(false)}
+                                title="Delete message"
+                            >
+                                <Trash2 size={13} aria-hidden="true" />
+                            </button>
+                        </div>
+                    )}
+                </div>
+
+                {isEditing ? (
+                    <MessageEditForm
+                        initialText={message.mes ?? ''}
+                        initialReasoning={message.extra?.reasoning ?? ''}
+                        onSave={onSaveEdit}
+                        onCancel={onCancelEdit}
+                        onDeleteFollowing={() => onDelete(true)}
+                    />
+                ) : (
+                    <>
+                        {formatted.reasoning && (
+                            <details className={styles.reasoningBox}>
+                                <summary className={styles.reasoningSummary}>
+                                    <Sparkles size={13} aria-hidden="true" />
+                                    <span>Thought process</span>
+                                </summary>
+                                <div className={styles.reasoningBody}>{formatted.reasoning}</div>
+                            </details>
+                        )}
+
+                        <div
+                            className={styles.mesText}
+                            dangerouslySetInnerHTML={{ __html: formatted.html }}
+                        />
+
+                        {message.extra?.file && (
+                            <div className={styles.mesAttachment}>
+                                <Paperclip size={13} aria-hidden="true" />
+                                <a href={message.extra.file.url} target="_blank" rel="noreferrer">
+                                    {message.extra.file.name}
+                                </a>
+                            </div>
+                        )}
+
+                        {showSwipes && (
+                            <div className={styles.swipeBar}>
+                                <button
+                                    type="button"
+                                    className={styles.swipeBtn}
+                                    disabled={swipeCount <= 1}
+                                    onClick={() => onSwipe('left')}
+                                    title="Previous swipe"
+                                    aria-label="Previous swipe"
+                                >
+                                    <ChevronLeft size={14} aria-hidden="true" />
+                                </button>
+
+                                <button
+                                    type="button"
+                                    className={styles.swipeCounter}
+                                    onClick={() => setSwipePickerOpen((v) => !v)}
+                                    title="Open swipe picker"
+                                >
+                                    {swipeIdx + 1} / {swipeCount}
+                                </button>
+
+                                <button
+                                    type="button"
+                                    className={styles.swipeBtn}
+                                    disabled={swipeCount <= 1}
+                                    onClick={() => onSwipe('right')}
+                                    title="Next swipe"
+                                    aria-label="Next swipe"
+                                >
+                                    <ChevronRight size={14} aria-hidden="true" />
+                                </button>
+
+                                <button
+                                    type="button"
+                                    className={styles.swipeActionBtn}
+                                    onClick={onAddSwipe}
+                                    title="Add swipe variant"
+                                >
+                                    <Plus size={12} aria-hidden="true" />
+                                </button>
+
+                                {swipeCount > 1 && (
+                                    <button
+                                        type="button"
+                                        className={styles.swipeActionBtn}
+                                        onClick={onDeleteSwipe}
+                                        title="Delete current swipe"
+                                    >
+                                        <Trash2 size={12} aria-hidden="true" />
+                                    </button>
+                                )}
+                            </div>
+                        )}
+
+                        {swipePickerOpen && Array.isArray(message.swipes) && message.swipes.length > 1 && (
+                            <div className={styles.swipePicker}>
+                                {message.swipes.map((variant, sIdx) => (
+                                    <button
+                                        key={sIdx}
+                                        type="button"
+                                        className={`${styles.swipePickerRow} ${sIdx === swipeIdx ? styles.swipePickerActive : ''}`}
+                                        onClick={() => {
+                                            onSwipe(sIdx);
+                                            setSwipePickerOpen(false);
+                                        }}
+                                    >
+                                        <span className={styles.swipePickerNum}>#{sIdx + 1}</span>
+                                        <span className={styles.swipePickerPreview}>
+                                            {variant.slice(0, 140) || '(empty)'}
+                                        </span>
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </>
+                )}
+            </div>
+        </article>
+    );
+}
+
+function MessageEditForm({
+    initialText,
+    initialReasoning,
+    onSave,
+    onCancel,
+    onDeleteFollowing,
+}: {
+    initialText: string;
+    initialReasoning: string;
+    onSave: (nextText: string, nextReasoning?: string) => void;
+    onCancel: () => void;
+    onDeleteFollowing: () => void;
+}) {
+    const [draftText, setDraftText] = useState(initialText);
+    const [draftReasoning, setDraftReasoning] = useState(initialReasoning);
+
+    return (
+        <div className={styles.editBlock}>
+            {Boolean(initialReasoning || draftReasoning) && (
+                <label className={styles.editField}>
+                    <span className={styles.editLabel}>Reasoning / Thought</span>
+                    <textarea
+                        className={styles.editTextarea}
+                        rows={3}
+                        value={draftReasoning}
+                        onChange={(e) => setDraftReasoning(e.target.value)}
+                    />
+                </label>
+            )}
+            <textarea
+                className={styles.editTextarea}
+                rows={5}
+                value={draftText}
+                onChange={(e) => setDraftText(e.target.value)}
+                autoFocus
+            />
+            <div className={styles.editFooter}>
+                <div className={styles.editFooterLeft}>
+                    <button
+                        type="button"
+                        className={styles.saveEditBtn}
+                        onClick={() => onSave(draftText, draftReasoning)}
+                    >
+                        <Check size={14} aria-hidden="true" />
+                        Save
+                    </button>
+                    <button type="button" className={styles.smallBtn} onClick={onCancel}>
+                        Cancel
+                    </button>
+                </div>
+                <button
+                    type="button"
+                    className={styles.dangerSmallBtn}
+                    onClick={onDeleteFollowing}
+                >
+                    Delete &amp; all below
+                </button>
+            </div>
+        </div>
+    );
+}

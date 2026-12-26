@@ -64,6 +64,47 @@ export interface ThemePreset {
     [key: string]: unknown;
 }
 
+export interface PersonaConnection {
+    type: 'character' | 'group';
+    id: string;
+}
+
+export interface PersonaDescription {
+    description: string;
+    position?: number;
+    depth?: number;
+    role?: number;
+    lorebook?: string;
+    title?: string;
+    connections?: PersonaConnection[];
+    [key: string]: unknown;
+}
+
+export interface PersonaEntry {
+    avatar: string;
+    name: string;
+    title: string;
+    description: string;
+    position: number;
+    depth: number;
+    role: number;
+    lorebook: string;
+    connections: PersonaConnection[];
+    isDefault: boolean;
+    isActive: boolean;
+    isLockedToChat: boolean;
+}
+
+export interface TagItem {
+    id: string;
+    name: string;
+    color?: string;
+    color2?: string;
+    bogus_folder?: boolean;
+    create_date?: number;
+    [key: string]: unknown;
+}
+
 export interface PowerUserSettings {
     theme?: string;
     ui_style?: UiStyle;
@@ -93,10 +134,19 @@ export interface PowerUserSettings {
     smooth_streaming?: boolean;
     smooth_streaming_speed?: number;
     smooth_streaming_no_think?: boolean;
+    confirm_message_delete?: boolean;
+    persona_description?: string;
     personas?: Record<string, string>;
-    persona_descriptions?: Record<string, unknown>;
+    persona_descriptions?: Record<string, PersonaDescription>;
     default_persona?: string;
+    pinned_chats?: PinnedChatRef[];
     [key: string]: unknown;
+}
+
+export interface PinnedChatRef {
+    file_name: string;
+    avatar?: string;
+    group?: string;
 }
 
 export interface WorldInfoSettings {
@@ -124,6 +174,8 @@ export interface ParsedSettings {
     textgenerationwebui_settings?: Record<string, unknown>;
     world_info_settings?: WorldInfoSettings;
     account_storage?: Record<string, string>;
+    tags?: TagItem[];
+    tag_map?: Record<string, string[]>;
     [key: string]: unknown;
 }
 
@@ -163,15 +215,171 @@ export interface LocaleDescriptor {
     display: string;
 }
 
+export interface CharacterV2Data {
+    name?: string;
+    description?: string;
+    personality?: string;
+    scenario?: string;
+    first_mes?: string;
+    mes_example?: string;
+    creator_notes?: string;
+    system_prompt?: string;
+    post_history_instructions?: string;
+    alternate_greetings?: string[];
+    tags?: string[];
+    creator?: string;
+    character_version?: string;
+    character_book?: Record<string, unknown>;
+    extensions?: {
+        talkativeness?: number | string;
+        fav?: boolean;
+        world?: string;
+        depth_prompt?: {
+            prompt?: string;
+            depth?: number;
+            role?: string;
+        };
+        [key: string]: unknown;
+    };
+    [key: string]: unknown;
+}
+
 export interface CharacterSummary {
     name: string;
     avatar: string;
     description?: string;
+    personality?: string;
+    scenario?: string;
+    first_mes?: string;
+    mes_example?: string;
+    creatorcomment?: string;
     chat?: string;
+    talkativeness?: number | string;
     create_date?: string;
     date_added?: number;
     date_last_chat?: number;
+    chat_size?: number;
     fav?: boolean | string;
+    tags?: string[];
+    spec?: string;
+    spec_version?: string;
+    data?: CharacterV2Data;
+    shallow?: boolean;
+    [key: string]: unknown;
+}
+
+export interface GroupChat {
+    id: string;
+    name: string;
+    members: string[];
+    avatar_url?: string;
+    allow_self_responses?: boolean;
+    activation_strategy?: number;
+    generation_mode?: number;
+    disabled_members?: string[];
+    fav?: boolean;
+    chat_id?: string;
+    chats?: string[];
+    auto_mode_delay?: number;
+    generation_mode_join_prefix?: string;
+    generation_mode_join_suffix?: string;
+    date_added?: number;
+    create_date?: string;
+    date_last_chat?: number;
+    chat_size?: number;
+    [key: string]: unknown;
+}
+
+export interface MessageMediaItem {
+    url: string;
+    type?: 'image' | 'video' | 'audio';
+    title?: string;
+    source?: string;
+}
+
+export interface MessageFileAttachment {
+    name: string;
+    url: string;
+    size?: number;
+    created?: number;
+}
+
+export interface MessageExtra {
+    reasoning?: string;
+    reasoning_duration?: number;
+    reasoning_type?: string;
+    reasoning_signature?: string;
+    api?: string;
+    model?: string;
+    token_count?: number;
+    bias?: string;
+    title?: string;
+    isSmallSys?: boolean;
+    media?: MessageMediaItem[];
+    media_index?: number;
+    file?: MessageFileAttachment;
+    bookmarks?: string[];
+    [key: string]: unknown;
+}
+
+export interface SwipeInfo {
+    send_date?: string | number;
+    gen_started?: string | number;
+    gen_finished?: string | number;
+    extra?: MessageExtra;
+    [key: string]: unknown;
+}
+
+export interface ChatMessage {
+    name: string;
+    is_user: boolean;
+    is_system?: boolean;
+    send_date?: string | number;
+    mes: string;
+    extra?: MessageExtra;
+    swipe_id?: number;
+    swipes?: string[];
+    swipe_info?: SwipeInfo[];
+    force_avatar?: string;
+    original_avatar?: string;
+    gen_started?: string | number;
+    gen_finished?: string | number;
+    [key: string]: unknown;
+}
+
+export interface ChatMetadataMap {
+    integrity?: string;
+    persona?: string;
+    note_prompt?: string;
+    note_interval?: number;
+    note_position?: number;
+    note_depth?: number;
+    note_role?: number;
+    scenario?: string;
+    mes_example?: string;
+    main_chat?: string;
+    scriptVariables?: Record<string, unknown>;
+    [key: string]: unknown;
+}
+
+export interface ChatHeaderLine {
+    user_name?: string;
+    character_name?: string;
+    create_date?: string;
+    chat_metadata?: ChatMetadataMap;
+    [key: string]: unknown;
+}
+
+export interface ChatListItem {
+    file_name: string;
+    file_id?: string;
+    file_size?: string;
+    chat_items?: number;
+    is_empty?: boolean;
+    mes?: string;
+    last_mes?: string | number;
+    avatar?: string;
+    group?: string;
     [key: string]: unknown;
 }
 
@@ -181,4 +389,17 @@ export interface ToastItem {
     title?: string;
     message: string;
     createdAt: number;
+}
+
+export interface PopupState {
+    id: string;
+    kind: 'confirm' | 'input' | 'alert';
+    title: string;
+    message: string;
+    defaultValue?: string;
+    placeholder?: string;
+    okText?: string;
+    cancelText?: string;
+    danger?: boolean;
+    resolve: (value: boolean | string | null) => void;
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Noto_Sans, Noto_Sans_Mono } from 'next/font/google';
 import { ToastHost } from '@/components/ToastHost';
+import { PopupHost } from '@/components/PopupHost';
 import './globals.css';
 
 const notoSans = Noto_Sans({
@@ -31,6 +32,7 @@ export default function RootLayout({
         <html lang="en" className={`${notoSans.variable} ${notoMono.variable}`}>
             <body>
                 {children}
+                <PopupHost />
                 <ToastHost />
             </body>
         </html>

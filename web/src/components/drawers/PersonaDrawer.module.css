@@ -1,0 +1,231 @@
+.root {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.toolbarRight {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.primaryBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 12px;
+    border-radius: var(--st-radius-sm);
+    border: 1px solid transparent;
+    background: var(--st-accent);
+    color: #141414;
+    font-size: 0.86rem;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.iconBtn,
+.dangerIconBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px;
+    border-radius: var(--st-radius-sm);
+    border: 1px solid var(--st-border-subtle);
+    background: transparent;
+    color: var(--st-text-muted);
+    cursor: pointer;
+}
+
+.iconBtn:hover {
+    color: var(--st-text-primary);
+    background: var(--st-surface-hover);
+}
+
+.dangerIconBtn:hover {
+    color: var(--st-danger);
+    border-color: color-mix(in srgb, var(--st-danger) 50%, transparent);
+}
+
+.createForm,
+.editor {
+    padding: 12px;
+    border-radius: var(--st-radius-md);
+    background: var(--st-surface-elevated);
+    border: 1px solid var(--st-border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+.personaRow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: var(--st-radius-sm);
+    border: 1px solid var(--st-border-subtle);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+}
+
+.personaRow:hover {
+    background: var(--st-surface-hover);
+}
+
+.personaRowActive {
+    background: var(--st-surface-active);
+    border-color: var(--st-accent);
+}
+
+.avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid var(--st-border-subtle);
+}
+
+.avatarImg {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.personaMeta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+.personaName {
+    font-size: 0.9rem;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.personaTitle {
+    font-size: 0.78rem;
+    color: var(--st-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+}
+
+.starBadge {
+    color: var(--st-warn);
+}
+
+.lockBadge {
+    color: var(--st-accent);
+}
+
+.activeBadge {
+    color: var(--st-ok);
+}
+
+.editorHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.editorHeading {
+    margin: 0;
+    font-size: 0.84rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--st-text-muted);
+}
+
+.editorActions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.smallBtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    border-radius: var(--st-radius-sm);
+    border: 1px solid var(--st-border-strong);
+    background: transparent;
+    font-size: 0.78rem;
+    cursor: pointer;
+}
+
+.smallBtn:hover {
+    background: var(--st-surface-hover);
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.label {
+    font-size: 0.82rem;
+    color: var(--st-text-muted);
+}
+
+.input,
+.textarea,
+.select {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: var(--st-radius-sm);
+    border: 1px solid var(--st-border-strong);
+    background: rgba(0, 0, 0, 0.28);
+    color: var(--st-text-primary);
+    font-size: 0.88rem;
+}
+
+.textarea {
+    resize: vertical;
+}
+
+.fileInput {
+    font-size: 0.82rem;
+}
+
+.row2 {
+    display: grid;
+    grid-template-columns: 1fr 90px;
+    gap: 8px;
+}

@@ -5,6 +5,7 @@ import type {
     CharacterSummary,
     CurrentUserProfile,
     DrawerId,
+    PopupState,
     ServerVersionInfo,
     ToastItem,
 } from '@/types/sillytavern';
@@ -19,11 +20,14 @@ export interface UiStoreState {
     currentUser: CurrentUserProfile | null;
     characters: CharacterSummary[];
     scripts: string[];
+    onlineStatus: string;
 
     activeDrawer: DrawerId | null;
     searchOpen: boolean;
+    chatManagerOpen: boolean;
     mobileNavOpen: boolean;
     toasts: ToastItem[];
+    popup: PopupState | null;
 
     setBootstrapState: (status: BootstrapStatus, error?: string | null) => void;
     setServerInfo: (info: {
@@ -31,13 +35,33 @@ export interface UiStoreState {
         currentUser?: CurrentUserProfile | null;
         characters?: CharacterSummary[];
         scripts?: string[];
+        onlineStatus?: string;
     }) => void;
+    openDrawer: (drawer: DrawerId) => void;
     toggleDrawer: (drawer: DrawerId) => void;
     closeDrawer: () => void;
     setSearchOpen: (open: boolean) => void;
+    setChatManagerOpen: (open: boolean) => void;
     setMobileNavOpen: (open: boolean) => void;
     pushToast: (level: ToastItem['level'], message: string, title?: string) => void;
     dismissToast: (id: string) => void;
+
+    showConfirm: (options: {
+        title: string;
+        message: string;
+        okText?: string;
+        cancelText?: string;
+        danger?: boolean;
+    }) => Promise<boolean>;
+    showInput: (options: {
+        title: string;
+        message: string;
+        defaultValue?: string;
+        placeholder?: string;
+        okText?: string;
+        cancelText?: string;
+    }) => Promise<string | null>;
+    resolvePopup: (value: boolean | string | null) => void;
 }
 
 const TOAST_TTL_MS = 4500;
@@ -50,11 +74,14 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
     currentUser: null,
     characters: [],
     scripts: [],
+    onlineStatus: 'no_connection',
 
     activeDrawer: null,
     searchOpen: false,
+    chatManagerOpen: false,
     mobileNavOpen: false,
     toasts: [],
+    popup: null,
 
     setBootstrapState: (status, error = null) => {
         set({ bootstrapStatus: status, bootstrapError: error });
@@ -66,7 +93,12 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
             currentUser: info.currentUser !== undefined ? info.currentUser : state.currentUser,
             characters: info.characters !== undefined ? info.characters : state.characters,
             scripts: info.scripts !== undefined ? info.scripts : state.scripts,
+            onlineStatus: info.onlineStatus !== undefined ? info.onlineStatus : state.onlineStatus,
         }));
+    },
+
+    openDrawer: (drawer) => {
+        set({ activeDrawer: drawer, mobileNavOpen: false });
     },
 
     toggleDrawer: (drawer) => {
@@ -84,6 +116,10 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
         set({ searchOpen: open });
     },
 
+    setChatManagerOpen: (open) => {
+        set({ chatManagerOpen: open });
+    },
+
     setMobileNavOpen: (open) => {
         set({ mobileNavOpen: open });
     },
@@ -99,5 +135,54 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
 
     dismissToast: (id) => {
         set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }));
+    },
+
+    showConfirm: ({ title, message, okText = 'Confirm', cancelText = 'Cancel', danger = false }) => {
+        return new Promise<boolean>((resolve) => {
+            set({
+                popup: {
+                    id: String(Date.now()),
+                    kind: 'confirm',
+                    title,
+                    message,
+                    okText,
+                    cancelText,
+                    danger,
+                    resolve: (val) => resolve(Boolean(val)),
+                },
+            });
+        });
+    },
+
+    showInput: ({
+        title,
+        message,
+        defaultValue = '',
+        placeholder = '',
+        okText = 'Save',
+        cancelText = 'Cancel',
+    }) => {
+        return new Promise<string | null>((resolve) => {
+            set({
+                popup: {
+                    id: String(Date.now()),
+                    kind: 'input',
+                    title,
+                    message,
+                    defaultValue,
+                    placeholder,
+                    okText,
+                    cancelText,
+                    resolve: (val) => resolve(typeof val === 'string' ? val : null),
+                },
+            });
+        });
+    },
+
+    resolvePopup: (value) => {
+        const current = get().popup;
+        if (!current) return;
+        set({ popup: null });
+        current.resolve(value);
     },
 }));

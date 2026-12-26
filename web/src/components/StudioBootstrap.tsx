@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
     SlidersHorizontal,
@@ -19,12 +19,12 @@ import {
     X,
     Menu,
     RefreshCw,
+    Upload,
 } from 'lucide-react';
 import type { DrawerId, UiStyle } from '@/types/sillytavern';
 import {
     ApiError,
     ensureCsrfToken,
-    fetchCharactersList,
     fetchCurrentUser,
     fetchScriptsList,
     fetchVersion,
@@ -40,8 +40,16 @@ import {
     subscribeLocaleChange,
     translate,
 } from '@/lib/i18n';
+import { useCharacterStore } from '@/stores/useCharacterStore';
+import { useChatStore } from '@/stores/useChatStore';
+import { usePersonaStore } from '@/stores/usePersonaStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { WelcomeScreen } from '@/components/WelcomeScreen';
+import { ChatViewport } from '@/components/chat/ChatViewport';
+import { ChatManagerModal } from '@/components/chat/ChatManagerModal';
+import { CharactersDrawer } from '@/components/drawers/CharactersDrawer';
+import { PersonaDrawer } from '@/components/drawers/PersonaDrawer';
 import styles from './StudioBootstrap.module.css';
 
 interface NavDrawerItem {
@@ -60,8 +68,8 @@ const NAV_ITEMS: NavDrawerItem[] = [
     { id: 'world-info', domId: 'WI-SP-button', label: 'World Info', milestone: 'Milestone 3', icon: BookOpen },
     { id: 'user-settings', domId: 'user-settings-button', label: 'Settings', milestone: 'Active', icon: Settings },
     { id: 'extensions', domId: 'extensions-settings-button', label: 'Extensions', milestone: 'Milestone 4', icon: Puzzle },
-    { id: 'personas', domId: 'persona-management-button', label: 'Persona', milestone: 'Milestone 1', icon: UserCircle2 },
-    { id: 'characters', domId: 'rightNavHolder', label: 'Characters', milestone: 'Milestone 1', icon: Users },
+    { id: 'personas', domId: 'persona-management-button', label: 'Persona', milestone: 'Active', icon: UserCircle2 },
+    { id: 'characters', domId: 'rightNavHolder', label: 'Characters', milestone: 'Active', icon: Users },
 ];
 
 const UI_STYLE_OPTIONS: { id: UiStyle; label: string; summary: string }[] = [
@@ -76,8 +84,6 @@ export function StudioBootstrap() {
     const bootstrapError = useUiStore((s) => s.bootstrapError);
     const version = useUiStore((s) => s.version);
     const currentUser = useUiStore((s) => s.currentUser);
-    const characters = useUiStore((s) => s.characters);
-    const scripts = useUiStore((s) => s.scripts);
     const activeDrawer = useUiStore((s) => s.activeDrawer);
     const searchOpen = useUiStore((s) => s.searchOpen);
     const mobileNavOpen = useUiStore((s) => s.mobileNavOpen);
@@ -89,21 +95,27 @@ export function StudioBootstrap() {
     const setMobileNavOpen = useUiStore((s) => s.setMobileNavOpen);
     const pushToast = useUiStore((s) => s.pushToast);
 
-    const settingsLoaded = useSettingsStore((s) => s.loaded);
     const saving = useSettingsStore((s) => s.saving);
     const saveError = useSettingsStore((s) => s.saveError);
     const powerUser = useSettingsStore((s) => s.powerUser);
     const themes = useSettingsStore((s) => s.themes);
-    const worldNames = useSettingsStore((s) => s.worldNames);
-    const openaiPresetNames = useSettingsStore((s) => s.openaiPresetNames);
-    const textgenPresetNames = useSettingsStore((s) => s.textgenPresetNames);
     const enableAccounts = useSettingsStore((s) => s.enableAccounts);
     const loadFromServer = useSettingsStore((s) => s.loadFromServer);
     const setUiStyle = useSettingsStore((s) => s.setUiStyle);
     const setBasicMode = useSettingsStore((s) => s.setBasicMode);
     const applyThemePreset = useSettingsStore((s) => s.applyThemePreset);
+    const updatePowerUser = useSettingsStore((s) => s.updatePowerUser);
+
+    const loadAllCharacters = useCharacterStore((s) => s.loadAll);
+    const importDroppedFiles = useCharacterStore((s) => s.importDroppedFiles);
+    const loadPersonaAvatars = usePersonaStore((s) => s.loadAvatars);
+
+    const chatMode = useChatStore((s) => s.mode);
+    const loadRecentChats = useChatStore((s) => s.loadRecentChats);
+    const closeToWelcome = useChatStore((s) => s.closeToWelcome);
 
     const [searchQuery, setSearchQuery] = useState('');
+    const [dragDepth, setDragDepth] = useState(0);
     const [, setLocaleTick] = useState(0);
 
     const uiStyle: UiStyle = powerUser.ui_style ?? 'classic';
@@ -114,7 +126,6 @@ export function StudioBootstrap() {
         return subscribeLocaleChange(() => setLocaleTick((n) => n + 1));
     }, []);
 
-    // Keyboard shortcut: Ctrl+K / Cmd+K opens quick search, Escape closes modals/drawers
     useEffect(() => {
         const onKeyDown = (e: KeyboardEvent) => {
             if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyK') {
@@ -127,6 +138,8 @@ export function StudioBootstrap() {
             if (e.key === 'Escape') {
                 if (useUiStore.getState().searchOpen) {
                     setSearchOpen(false);
+                } else if (useUiStore.getState().chatManagerOpen) {
+                    useUiStore.getState().setChatManagerOpen(false);
                 } else if (useUiStore.getState().activeDrawer) {
                     closeDrawer();
                 }
@@ -151,16 +164,17 @@ export function StudioBootstrap() {
             }
 
             await loadFromServer();
-            const [ver, chars, scriptList] = await Promise.all([
+            const [ver, scriptList] = await Promise.all([
                 fetchVersion().catch(() => null),
-                fetchCharactersList().catch(() => []),
                 fetchScriptsList().catch(() => []),
+                loadAllCharacters(),
+                loadPersonaAvatars(),
+                loadRecentChats(),
             ]);
 
             setServerInfo({
                 version: ver,
                 currentUser: user,
-                characters: chars,
                 scripts: scriptList,
             });
 
@@ -218,6 +232,32 @@ export function StudioBootstrap() {
         pushToast('info', `Language switched to ${lang || 'Browser default'}`, 'Localization');
     };
 
+    const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+        setDragDepth((d) => d + 1);
+    };
+
+    const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+    };
+
+    const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+        if (!e.dataTransfer?.types?.includes('Files')) return;
+        e.preventDefault();
+        setDragDepth((d) => Math.max(0, d - 1));
+    };
+
+    const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+        e.preventDefault();
+        setDragDepth(0);
+        const files = Array.from(e.dataTransfer?.files ?? []);
+        if (files.length > 0) {
+            void importDroppedFiles(files, { allowLorebooks: true });
+        }
+    };
+
     const languages = getAvailableLanguages();
     const activeLocale = getCurrentLocale();
 
@@ -230,7 +270,13 @@ export function StudioBootstrap() {
         .join(' ');
 
     return (
-        <div className={shellClassName}>
+        <div
+            className={shellClassName}
+            onDragEnter={handleDragEnter}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+        >
             <header className={styles.navBar} id="top-settings-holder" aria-label="Workspace navigation">
                 <div className={styles.navHeader}>
                     <button
@@ -242,9 +288,14 @@ export function StudioBootstrap() {
                     >
                         <Menu size={18} aria-hidden="true" />
                     </button>
-                    <span className={styles.brand}>
+                    <button
+                        type="button"
+                        className={styles.brandBtn}
+                        onClick={closeToWelcome}
+                        title="Return to Welcome Screen"
+                    >
                         SillyTavern <span className={styles.brandTag}>UX+</span>
-                    </span>
+                    </button>
                 </div>
 
                 <nav
@@ -311,7 +362,15 @@ export function StudioBootstrap() {
                             </button>
                         </div>
 
-                        {activeDrawer === 'user-settings' ? (
+                        {activeDrawer === 'characters' ? (
+                            <div className={styles.drawerBody}>
+                                <CharactersDrawer />
+                            </div>
+                        ) : activeDrawer === 'personas' ? (
+                            <div className={styles.drawerBody}>
+                                <PersonaDrawer />
+                            </div>
+                        ) : activeDrawer === 'user-settings' ? (
                             <div className={styles.drawerBody}>
                                 <section id="ux-style-block" className={styles.settingGroup}>
                                     <h3 className={styles.groupHeading}>{translate('Interface style')}</h3>
@@ -345,6 +404,16 @@ export function StudioBootstrap() {
                                         />
                                         <span>Basic settings view (hide advanced controls)</span>
                                     </label>
+
+                                    {powerUser.ui_checklist_dismissed && (
+                                        <button
+                                            type="button"
+                                            className={styles.secondaryBtn}
+                                            onClick={() => updatePowerUser({ ui_checklist_dismissed: false })}
+                                        >
+                                            Show welcome getting-started card
+                                        </button>
+                                    )}
                                 </section>
 
                                 <section className={styles.settingGroup}>
@@ -409,7 +478,13 @@ export function StudioBootstrap() {
                                 </section>
 
                                 <div className={styles.saveStatus}>
-                                    {saving ? 'Saving settings...' : saveError ? `Save error: ${saveError}` : 'Settings synced with Express backend.'}
+                                    <div>
+                                        {saving
+                                            ? 'Saving settings...'
+                                            : saveError
+                                                ? `Save error: ${saveError}`
+                                                : `SillyTavern ${version?.pkgVersion ?? '1.20.1'} · synced`}
+                                    </div>
                                 </div>
                             </div>
                         ) : (
@@ -424,21 +499,23 @@ export function StudioBootstrap() {
                     </aside>
                 )}
 
-                <main className={styles.stage}>
-                    <div className={styles.stageInner}>
-                        {bootstrapStatus === 'loading' && (
+                <main className={styles.mainArea}>
+                    {bootstrapStatus === 'loading' && (
+                        <div className={styles.stageCenter}>
                             <div className={styles.statusPanel} role="status">
                                 <RefreshCw size={20} className={styles.spin} aria-hidden="true" />
                                 <div>
                                     <h1 className={styles.stageTitle}>Connecting to SillyTavern backend...</h1>
                                     <p className={styles.stageSubtitle}>
-                                        Initializing CSRF session, locales, SmartTheme variables, and settings.json.
+                                        Loading settings, characters, personas, and recent chats.
                                     </p>
                                 </div>
                             </div>
-                        )}
+                        </div>
+                    )}
 
-                        {bootstrapStatus === 'error' && (
+                    {bootstrapStatus === 'error' && (
+                        <div className={styles.stageCenter}>
                             <div className={styles.errorPanel} role="alert">
                                 <h1 className={styles.stageTitle}>Backend connection failed</h1>
                                 <p className={styles.stageSubtitle}>{bootstrapError}</p>
@@ -450,124 +527,25 @@ export function StudioBootstrap() {
                                     Retry connection
                                 </button>
                             </div>
-                        )}
+                        </div>
+                    )}
 
-                        {bootstrapStatus === 'ready' && (
-                            <>
-                                <header className={styles.stageHeader}>
-                                    <div>
-                                        <h1 className={styles.stageTitle}>SillyTavern UX+ Studio</h1>
-                                        <p className={styles.stageSubtitle}>
-                                            Next.js App Router frontend connected to Express backend{' '}
-                                            <code>{version?.pkgVersion ?? '1.20.1'}</code>
-                                            {version?.gitBranch ? ` (${version.gitBranch})` : ''}.
-                                        </p>
-                                    </div>
-                                    <div className={styles.headerActions}>
-                                        <button
-                                            type="button"
-                                            className={styles.primaryBtn}
-                                            onClick={() => toggleDrawer('user-settings')}
-                                        >
-                                            <Settings size={15} aria-hidden="true" />
-                                            Open Settings
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className={styles.secondaryBtn}
-                                            onClick={() => setSearchOpen(true)}
-                                        >
-                                            <Search size={15} aria-hidden="true" />
-                                            Quick Jump
-                                        </button>
-                                    </div>
-                                </header>
-
-                                <section className={styles.metricsRow} aria-label="Backend state summary">
-                                    <div className={styles.metricCell}>
-                                        <span className={styles.metricLabel}>Characters</span>
-                                        <span className={styles.metricValue}>{characters.length}</span>
-                                    </div>
-                                    <div className={styles.metricCell}>
-                                        <span className={styles.metricLabel}>World Info</span>
-                                        <span className={styles.metricValue}>{worldNames.length}</span>
-                                    </div>
-                                    <div className={styles.metricCell}>
-                                        <span className={styles.metricLabel}>JS Scripts</span>
-                                        <span className={styles.metricValue}>{scripts.length}</span>
-                                    </div>
-                                    <div className={styles.metricCell}>
-                                        <span className={styles.metricLabel}>Presets</span>
-                                        <span className={styles.metricValue}>
-                                            {openaiPresetNames.length + textgenPresetNames.length}
-                                        </span>
-                                    </div>
-                                    <div className={styles.metricCell}>
-                                        <span className={styles.metricLabel}>UI Themes</span>
-                                        <span className={styles.metricValue}>{themes.length}</span>
-                                    </div>
-                                </section>
-
-                                <section className={styles.infoGrid} aria-label="Foundation status">
-                                    <article className={styles.infoBlock}>
-                                        <h2 className={styles.blockTitle}>Active session &amp; compatibility</h2>
-                                        <dl className={styles.kvList}>
-                                            <div>
-                                                <dt>Account</dt>
-                                                <dd>
-                                                    {currentUser?.name ?? 'User'} (<code>@{currentUser?.handle ?? 'default-user'}</code>)
-                                                </dd>
-                                            </div>
-                                            <div>
-                                                <dt>UX+ Style</dt>
-                                                <dd>
-                                                    <code>{uiStyle}</code>
-                                                    {basicMode ? ' · Basic' : ' · Advanced'}
-                                                </dd>
-                                            </div>
-                                            <div>
-                                                <dt>Active Theme</dt>
-                                                <dd>{powerUser.theme || 'Default SmartTheme'}</dd>
-                                            </div>
-                                            <div>
-                                                <dt>Settings Sync</dt>
-                                                <dd>{settingsLoaded ? 'Loaded & preserving unknown keys' : 'Pending'}</dd>
-                                            </div>
-                                            <div>
-                                                <dt>Extension Bridge</dt>
-                                                <dd>
-                                                    <code>window.SillyTavern.getContext()</code> ready
-                                                </dd>
-                                            </div>
-                                        </dl>
-                                    </article>
-
-                                    <article className={styles.infoBlock}>
-                                        <h2 className={styles.blockTitle}>Migration roadmap</h2>
-                                        <ol className={styles.roadmap}>
-                                            <li className={styles.roadmapDone}>
-                                                <strong>Milestone 0</strong> — Next.js shell, Express proxy &amp; --nextUi mount, CSRF/Auth, SmartTheme engine, i18n, Zustand stores
-                                            </li>
-                                            <li>
-                                                <strong>Milestone 1</strong> — Chat viewport, streaming, swipes, Character &amp; Group editors, Personas, UX+ Checklist
-                                            </li>
-                                            <li>
-                                                <strong>Milestone 2</strong> — API Connections, Presets, Prompt Manager, Macros, STscript, Generate() pipeline
-                                            </li>
-                                            <li>
-                                                <strong>Milestone 3</strong> — World Info, JS Scripts, Lorebook Inspector, Prompt Cache Optimizer
-                                            </li>
-                                            <li>
-                                                <strong>Milestone 4–5</strong> — All 15 built-in extensions, embedded Backgrounds, third-party bridge &amp; cutover
-                                            </li>
-                                        </ol>
-                                    </article>
-                                </section>
-                            </>
-                        )}
-                    </div>
+                    {bootstrapStatus === 'ready' && (
+                        chatMode === 'welcome' ? <WelcomeScreen /> : <ChatViewport />
+                    )}
                 </main>
             </div>
+
+            <ChatManagerModal />
+
+            {dragDepth > 0 && (
+                <div className={styles.dropOverlay} aria-hidden="true">
+                    <div className={styles.dropCard}>
+                        <Upload size={28} />
+                        <span>Drop character cards (PNG, JSON, YAML, CharX, BYAF) or lorebooks to import</span>
+                    </div>
+                </div>
+            )}
 
             {searchOpen && (
                 <div
