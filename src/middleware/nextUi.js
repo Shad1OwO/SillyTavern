@@ -11,14 +11,23 @@ import { color } from '../util.js';
  */
 function buildNextUi(webDir) {
     const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    const env = { ...process.env, NODE_ENV: 'development' };
-    const options = { cwd: webDir, stdio: 'inherit', env, shell: process.platform === 'win32' };
+    const options = { cwd: webDir, stdio: 'inherit', shell: process.platform === 'win32' };
 
     console.log(color.yellow('Next.js UI build not found. Building it now, this can take a few minutes...'));
     if (!fs.existsSync(path.join(webDir, 'node_modules'))) {
+        // The build tooling is a dev dependency; `--include=dev` installs it whatever NODE_ENV says.
         spawnSync(npm, ['install', '--no-audit', '--no-fund', '--include=dev'], options);
     }
-    spawnSync(npm, ['run', 'build'], options);
+
+    // `next build` fails on NODE_ENV=development, so it must not inherit one. Windows environment
+    // names are case-insensitive, so every spelling is removed.
+    const buildEnv = { ...process.env };
+    for (const key of Object.keys(buildEnv)) {
+        if (key.toUpperCase() === 'NODE_ENV') {
+            delete buildEnv[key];
+        }
+    }
+    spawnSync(npm, ['run', 'build'], { ...options, env: buildEnv });
 }
 
 /**
