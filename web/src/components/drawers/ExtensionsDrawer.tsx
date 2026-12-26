@@ -102,6 +102,7 @@ import { useCharacterStore } from '@/stores/useCharacterStore';
 import { useChatStore } from '@/stores/useChatStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { ThirdPartyExtensionsSection } from './ThirdPartyExtensionsSection';
 import styles from './ExtensionsDrawer.module.css';
 
 type SectionId =
@@ -559,6 +560,8 @@ export function ExtensionsDrawer() {
             </button>
 
             <div className={styles.accordionList}>
+                <ThirdPartyExtensionsSection filterQuery={filterQuery} />
+
                 {/* #3 Connection Profiles */}
                 {matchesFilter('Connection Profiles', 'connection manager api preset profile') && (
                     <section className={styles.card}>

@@ -34,6 +34,7 @@ import { useQuickReplyStore } from '@/lib/extensions/quick-replies';
 import { initMilestone3Hooks } from '@/lib/generation-hooks';
 import { useLorebookInspectorStore } from '@/lib/lorebook-inspector';
 import { usePromptCacheStore } from '@/lib/prompt-cache-optimizer';
+import { useThirdPartyExtensionsStore } from '@/lib/third-party-extensions';
 import { useBackgroundStore } from '@/stores/useBackgroundStore';
 import { useCharacterStore } from '@/stores/useCharacterStore';
 import { useChatStore } from '@/stores/useChatStore';
@@ -180,6 +181,8 @@ export function StudioBootstrap() {
                 currentUser: user,
                 scripts: scriptList,
             });
+
+            await useThirdPartyExtensionsStore.getState().discoverAndLoad({ loadModules: true });
 
             setBootstrapState('ready', null);
             await eventSource.emit(event_types.APP_INITIALIZED);

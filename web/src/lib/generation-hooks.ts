@@ -288,6 +288,19 @@ export function initMilestone3Hooks(): void {
         if (pco.requestCustomUsage && generateData.stream && source === 'custom') {
             generateData.custom_include_body = mergeUsageIntoIncludeBody(String(generateData.custom_include_body ?? ''));
         }
+
+        // Attach registered extension function tools when Chat Completion tool calling is available
+        const ctxTools = typeof window !== 'undefined' ? window.SillyTavern?.getContext?.().ToolManager : undefined;
+        if (ctxTools?.canPerformToolCalls() && !generateData.tools) {
+            generateData.tools = ctxTools.getTools().map((tool) => ({
+                type: 'function',
+                function: {
+                    name: tool.name,
+                    description: tool.description,
+                    parameters: tool.parameters,
+                },
+            }));
+        }
     });
 
     // 5. Lorebook Inspector & Prompt Cache Optimizer request comparison on GENERATE_AFTER_DATA

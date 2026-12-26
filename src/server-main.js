@@ -390,9 +390,10 @@ async function preSetupTasks() {
     // Wait for frontend libs to compile
     await webpackMiddleware.runWebpackCompiler({ pruneCache: true });
 
-    // Mount built Next.js frontend when --nextUi is enabled
+    // Mount built Next.js frontend when enabled (default when web/.next is built; override via --legacyUi)
     if (cliArgs.nextUi) {
         nextUiAdapter = await createNextUiAdapter({ dev: false });
+        console.log(color.green('Next.js UI active on / (legacy UI available at /legacy or via --legacyUi)'));
     }
 }
 

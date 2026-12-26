@@ -28,6 +28,7 @@ export interface UiStoreState {
     mobileNavOpen: boolean;
     toasts: ToastItem[];
     popup: PopupState | null;
+    loaderCount: number;
 
     setBootstrapState: (status: BootstrapStatus, error?: string | null) => void;
     setServerInfo: (info: {
@@ -45,6 +46,8 @@ export interface UiStoreState {
     setMobileNavOpen: (open: boolean) => void;
     pushToast: (level: ToastItem['level'], message: string, title?: string) => void;
     dismissToast: (id: string) => void;
+    showLoader: () => void;
+    hideLoader: () => void;
 
     showConfirm: (options: {
         title: string;
@@ -82,6 +85,7 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
     mobileNavOpen: false,
     toasts: [],
     popup: null,
+    loaderCount: 0,
 
     setBootstrapState: (status, error = null) => {
         set({ bootstrapStatus: status, bootstrapError: error });
@@ -135,6 +139,14 @@ export const useUiStore = create<UiStoreState>((set, get) => ({
 
     dismissToast: (id) => {
         set((state) => ({ toasts: state.toasts.filter((toast) => toast.id !== id) }));
+    },
+
+    showLoader: () => {
+        set((state) => ({ loaderCount: state.loaderCount + 1 }));
+    },
+
+    hideLoader: () => {
+        set((state) => ({ loaderCount: Math.max(0, state.loaderCount - 1) }));
     },
 
     showConfirm: ({ title, message, okText = 'Confirm', cancelText = 'Cancel', danger = false }) => {

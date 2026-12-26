@@ -6,6 +6,7 @@ import ipRegex from 'ip-regex';
 import envPaths from 'env-paths';
 import { color, getConfigValue, stringToBool } from './util.js';
 import { initConfig } from './config-init.js';
+import { serverDirectory } from './server-directory.js';
 
 /**
  * @typedef {object} CommandLineArguments Parsed command line arguments
@@ -250,6 +251,11 @@ export class CommandLineParser {
                 default: null,
                 describe: 'Serve the Next.js frontend UI from web/ instead of legacy public/index.html',
             })
+            .option('legacyUi', {
+                type: 'boolean',
+                default: null,
+                describe: 'Serve the legacy public/index.html frontend instead of the Next.js UI',
+            })
             /* DEPRECATED options */
             .option('autorun', {
                 type: 'boolean',
@@ -303,6 +309,13 @@ export class CommandLineParser {
             console.warn(color.yellow(`Warning: Failed to create data root directory at ${dataRoot}. Please make sure the path is correct and writable.`), err);
         }
 
+        const nextBuildExists = fs.existsSync(path.join(serverDirectory, 'web', '.next', 'BUILD_ID'));
+        const explicitLegacyUi = cliArguments.legacyUi === true || process.env.ST_LEGACY_UI === '1' || process.env.ST_NEXT_UI === '0';
+        const rawConfigNextUi = getConfigValue('nextUi.enabled', null);
+        const configNextUi = rawConfigNextUi === null ? null : stringToBool(rawConfigNextUi);
+        const explicitNextUi = cliArguments.nextUi ?? (process.env.ST_NEXT_UI === '1' ? true : null) ?? configNextUi;
+        const resolvedNextUi = explicitLegacyUi ? false : (explicitNextUi ?? nextBuildExists);
+
         /** @type {CommandLineArguments} */
         const result = {
             configPath: configPath,
@@ -331,7 +344,7 @@ export class CommandLineParser {
             requestProxyEnabled: cliArguments.requestProxyEnabled ?? getConfigValue('requestProxy.enabled', defaultConfig.requestProxyEnabled, 'boolean'),
             requestProxyUrl: cliArguments.requestProxyUrl ?? getConfigValue('requestProxy.url', defaultConfig.requestProxyUrl),
             requestProxyBypass: cliArguments.requestProxyBypass ?? getConfigValue('requestProxy.bypass', defaultConfig.requestProxyBypass),
-            nextUi: cliArguments.nextUi ?? (process.env.ST_NEXT_UI === '1' ? true : null) ?? getConfigValue('nextUi.enabled', defaultConfig.nextUi, 'boolean'),
+            nextUi: resolvedNextUi,
             getIPv4ListenUrl: function () {
                 const isValid = ipRegex.v4({ exact: true }).test(this.listenAddressIPv4);
                 return new URL(

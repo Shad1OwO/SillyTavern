@@ -97,6 +97,18 @@ export function addLocalVariable(name: string, increment: string): string {
     return String(next);
 }
 
+export function incrementLocalVariable(name: string): string {
+    return addLocalVariable(name, '1');
+}
+
+export function decrementLocalVariable(name: string): string {
+    return addLocalVariable(name, '-1');
+}
+
+export function existsLocalVariable(name: string): boolean {
+    return Object.prototype.hasOwnProperty.call(getLocalVarBag(), name);
+}
+
 export function getGlobalVariable(name: string): string {
     const val = getGlobalVarBag()[name];
     return val === undefined || val === null ? '' : String(val);
@@ -122,6 +134,18 @@ export function addGlobalVariable(name: string, increment: string): string {
         : `${cur ?? ''}${increment}`;
     setGlobalVariable(name, next);
     return String(next);
+}
+
+export function incrementGlobalVariable(name: string): string {
+    return addGlobalVariable(name, '1');
+}
+
+export function decrementGlobalVariable(name: string): string {
+    return addGlobalVariable(name, '-1');
+}
+
+export function existsGlobalVariable(name: string): boolean {
+    return Object.prototype.hasOwnProperty.call(getGlobalVarBag(), name);
 }
 
 /* ---------- Macro Registration (v2 + Legacy) ---------- */

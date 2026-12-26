@@ -128,6 +128,7 @@
         "dev:web": "npm --prefix web run dev",
         "build:web": "npm --prefix web run build",
         "start:next": "node server.js --nextUi",
+        "start:legacy": "node server.js --legacyUi",
         "lint": "eslint \"src/**/*.js\" \"public/**/*.js\" ./*.js",
         "lint:fix": "eslint \"src/**/*.js\" \"public/**/*.js\" ./*.js --fix",
         "plugins:update": "node plugins update",
