@@ -532,11 +532,63 @@
 }
 
 .composerInner {
+    position: relative;
     width: min(max(var(--sheldWidth), 680px), 100%);
     margin: 0 auto;
     display: flex;
     flex-direction: column;
     gap: 8px;
+}
+
+.slashMenu {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 0;
+    right: 0;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 6px;
+    border-radius: var(--st-radius-md);
+    background: var(--st-surface-panel);
+    border: 1px solid var(--st-border-strong);
+    box-shadow: 0 16px 38px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    z-index: 60;
+}
+
+.slashRow {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 7px 10px;
+    border: none;
+    border-radius: var(--st-radius-sm);
+    background: transparent;
+    color: var(--st-text-primary);
+    text-align: left;
+    cursor: pointer;
+    font-size: 0.84rem;
+}
+
+.slashRow:hover,
+.slashRowActive {
+    background: var(--st-surface-hover);
+}
+
+.slashCmdName {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-weight: 600;
+    color: var(--st-accent);
+    flex-shrink: 0;
+}
+
+.slashCmdHelp {
+    color: var(--st-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .attachmentsBar {
@@ -586,7 +638,7 @@
     position: absolute;
     bottom: calc(100% + 8px);
     left: 0;
-    width: 210px;
+    width: 224px;
     padding: 6px;
     border-radius: var(--st-radius-md);
     background: var(--st-surface-panel);
@@ -596,6 +648,12 @@
     flex-direction: column;
     gap: 2px;
     z-index: 50;
+}
+
+.optionDivider {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--st-border-subtle);
 }
 
 .optionItem {
@@ -612,8 +670,13 @@
     cursor: pointer;
 }
 
-.optionItem:hover {
+.optionItem:hover:not(:disabled) {
     background: var(--st-surface-hover);
+}
+
+.optionItem:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
 }
 
 .composerIconBtn {
@@ -648,7 +711,8 @@
     line-height: 1.45;
 }
 
-.sendBtn {
+.sendBtn,
+.stopBtn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -657,14 +721,31 @@
     flex-shrink: 0;
     border-radius: var(--st-radius-sm);
     border: none;
+    cursor: pointer;
+}
+
+.sendBtn {
     background: var(--st-accent);
     color: #141414;
-    cursor: pointer;
 }
 
 .sendBtn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
+}
+
+.stopBtn {
+    background: var(--st-danger);
+    color: #ffffff;
+}
+
+.generatingBadge {
+    font-size: 0.74rem;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--st-accent) 45%, transparent);
+    background: var(--st-surface-active);
+    color: var(--st-accent);
 }
 
 @media (max-width: 680px) {

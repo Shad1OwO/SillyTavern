@@ -35,7 +35,9 @@ export interface SettingsStoreState {
     themes: ThemePreset[];
     worldNames: string[];
     openaiPresetNames: string[];
+    openaiPresetContents: string[];
     textgenPresetNames: string[];
+    textgenPresetContents: string[];
     koboldPresetNames: string[];
     novelaiPresetNames: string[];
     instructTemplates: Record<string, unknown>[];
@@ -50,6 +52,7 @@ export interface SettingsStoreState {
     saveNow: () => Promise<void>;
     saveDebounced: () => void;
     updatePowerUser: (patch: Partial<PowerUserSettings>) => void;
+    updateExtensionSettings: (patch: Record<string, unknown>) => void;
     setUiStyle: (style: UiStyle) => void;
     setBasicMode: (enabled: boolean) => void;
     applyThemePreset: (themeName: string) => void;
@@ -90,7 +93,9 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
     themes: [],
     worldNames: [],
     openaiPresetNames: [],
+    openaiPresetContents: [],
     textgenPresetNames: [],
+    textgenPresetContents: [],
     koboldPresetNames: [],
     novelaiPresetNames: [],
     instructTemplates: [],
@@ -137,8 +142,12 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
             themes: Array.isArray(bundle.themes) ? bundle.themes : [],
             worldNames: Array.isArray(bundle.world_names) ? bundle.world_names : [],
             openaiPresetNames: Array.isArray(bundle.openai_setting_names) ? bundle.openai_setting_names : [],
+            openaiPresetContents: Array.isArray(bundle.openai_settings) ? bundle.openai_settings : [],
             textgenPresetNames: Array.isArray(bundle.textgenerationwebui_preset_names)
                 ? bundle.textgenerationwebui_preset_names
+                : [],
+            textgenPresetContents: Array.isArray(bundle.textgenerationwebui_presets)
+                ? bundle.textgenerationwebui_presets
                 : [],
             koboldPresetNames: Array.isArray(bundle.koboldai_setting_names) ? bundle.koboldai_setting_names : [],
             novelaiPresetNames: Array.isArray(bundle.novelai_setting_names) ? bundle.novelai_setting_names : [],
@@ -244,13 +253,35 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
         get().updatePowerUser(fields);
     },
 
+    updateExtensionSettings: (patch) => {
+        set((state) => {
+            const nextExt = {
+                ...state.extensionSettings,
+                ...patch,
+            };
+            return {
+                extensionSettings: nextExt,
+                rawSettings: {
+                    ...state.rawSettings,
+                    extension_settings: nextExt,
+                },
+            };
+        });
+        get().saveDebounced();
+    },
+
     patchRawSettings: (patch) => {
-        set((state) => ({
-            rawSettings: {
+        set((state) => {
+            const nextRaw = {
                 ...state.rawSettings,
                 ...patch,
-            },
-        }));
+            };
+            return {
+                rawSettings: nextRaw,
+                ...(patch.extension_settings ? { extensionSettings: { ...patch.extension_settings } } : {}),
+                ...(patch.power_user ? { powerUser: { ...state.powerUser, ...patch.power_user } } : {}),
+            };
+        });
         get().saveDebounced();
     },
 }));

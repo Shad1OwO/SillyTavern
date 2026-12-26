@@ -1,0 +1,102 @@
+.root {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.section {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    border-radius: var(--st-radius-md);
+    border: 1px solid var(--st-border-subtle);
+    background: var(--st-surface-elevated);
+}
+
+.sectionHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+
+.sectionHeading {
+    margin: 0;
+    font-size: 0.8rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--st-text-muted);
+}
+
+.chatTag {
+    font-size: 0.74rem;
+    color: var(--st-text-muted);
+    max-width: 170px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+
+.label {
+    font-size: 0.82rem;
+    color: var(--st-text-muted);
+}
+
+.input,
+.select,
+.textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: var(--st-radius-sm);
+    border: 1px solid var(--st-border-strong);
+    background: rgba(0, 0, 0, 0.28);
+    color: var(--st-text-primary);
+    font-size: 0.86rem;
+}
+
+.textarea {
+    resize: vertical;
+    line-height: 1.5;
+}
+
+.row2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.checkboxRow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.86rem;
+    cursor: pointer;
+}
+
+.previewBox {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: var(--st-radius-sm);
+    border: 1px solid var(--st-border-subtle);
+    background: rgba(0, 0, 0, 0.22);
+    color: var(--st-text-muted);
+    font-size: 0.78rem;
+    white-space: pre-wrap;
+    max-height: 130px;
+    overflow-y: auto;
+    line-height: 1.45;
+}
+
+.emptyHint {
+    margin: 0;
+    font-size: 0.84rem;
+    color: var(--st-text-muted);
+}

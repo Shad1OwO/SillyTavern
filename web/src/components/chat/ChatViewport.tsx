@@ -11,24 +11,31 @@ import {
     Copy,
     Eye,
     EyeOff,
+    FastForward,
+    FileCode2,
     FolderClock,
     GitBranch,
     Menu,
     Paperclip,
     Pencil,
     Plus,
+    RotateCw,
     Send,
     Sparkles,
+    Square,
     Trash2,
+    UserCheck,
     Users,
     X,
 } from 'lucide-react';
 import type { ChatMessage } from '@/types/sillytavern';
 import { getCharacterThumbnailUrl, getPersonaThumbnailUrl } from '@/lib/api';
 import { formatMessageHtml } from '@/lib/formatter';
+import { executeSlashCommands, getSlashCommandCompletions } from '@/lib/slash-commands';
 import { getSwipeCount, getSwipeIndex } from '@/lib/swipes';
 import { useCharacterStore } from '@/stores/useCharacterStore';
 import { useChatStore } from '@/stores/useChatStore';
+import { useGenerationStore } from '@/stores/useGenerationStore';
 import { usePersonaStore } from '@/stores/usePersonaStore';
 import { useUiStore } from '@/stores/useUiStore';
 import styles from './ChatViewport.module.css';
@@ -70,6 +77,12 @@ export function ChatViewport() {
     const attachFiles = useChatStore((s) => s.attachFiles);
     const removePendingAttachment = useChatStore((s) => s.removePendingAttachment);
 
+    const isGenerating = useGenerationStore((s) => s.isGenerating);
+    const generationType = useGenerationStore((s) => s.generationType);
+    const generate = useGenerationStore((s) => s.generate);
+    const stopGeneration = useGenerationStore((s) => s.stopGeneration);
+    const setItemizationOpen = useGenerationStore((s) => s.setItemizationOpen);
+
     const characters = useCharacterStore((s) => s.characters);
     const groups = useCharacterStore((s) => s.groups);
     const openCharacterEditor = useCharacterStore((s) => s.openCharacterEditor);
@@ -78,6 +91,7 @@ export function ChatViewport() {
     const activePersonaName = usePersonaStore((s) => s.getActivePersonaName());
     const activePersonaAvatar = usePersonaStore((s) => s.getActivePersonaAvatar());
 
+    const onlineStatus = useUiStore((s) => s.onlineStatus);
     const openDrawer = useUiStore((s) => s.openDrawer);
     const setChatManagerOpen = useUiStore((s) => s.setChatManagerOpen);
     const showConfirm = useUiStore((s) => s.showConfirm);
@@ -85,7 +99,10 @@ export function ChatViewport() {
     const pushToast = useUiStore((s) => s.pushToast);
 
     const [optionsOpen, setOptionsOpen] = useState(false);
+    const [slashSelectedIdx, setSlashSelectedIdx] = useState(0);
     const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+    const isConnected = onlineStatus !== 'no_connection';
 
     const activeCharacter = useMemo(
         () => (characterAvatar ? characters.find((c) => c.avatar === characterAvatar) ?? null : null),
@@ -98,16 +115,65 @@ export function ChatViewport() {
 
     const entityName = activeCharacter?.name ?? activeGroup?.name ?? 'Chat';
 
+    const slashCompletions = useMemo(() => {
+        if (isGenerating || !composerText.trimStart().startsWith('/')) return [];
+        return getSlashCommandCompletions(composerText).slice(0, 8);
+    }, [composerText, isGenerating]);
+
+    const lastMessageLen = messages[messages.length - 1]?.mes?.length ?? 0;
+
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-    }, [messages.length, chatId]);
+        messagesEndRef.current?.scrollIntoView({ behavior: isGenerating ? 'auto' : 'smooth', block: 'end' });
+    }, [messages.length, lastMessageLen, chatId, isGenerating]);
 
     const handleSend = async () => {
-        if (!composerText.trim() && pendingAttachments.length === 0) return;
+        if (isGenerating) return;
+        const trimmed = composerText.trim();
+
+        // Execute STscript slash commands directly when input begins with /
+        if (trimmed.startsWith('/')) {
+            setComposerText('');
+            setSlashSelectedIdx(0);
+            await executeSlashCommands(trimmed);
+            return;
+        }
+
+        if (!trimmed && pendingAttachments.length === 0) {
+            if (isConnected) {
+                void generate('normal');
+            }
+            return;
+        }
+
         await sendUserMessage();
+        if (isConnected) {
+            void generate('normal');
+        }
     };
 
     const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (slashCompletions.length > 0) {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setSlashSelectedIdx((idx) => (idx + 1) % slashCompletions.length);
+                return;
+            }
+            if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setSlashSelectedIdx((idx) => (idx - 1 + slashCompletions.length) % slashCompletions.length);
+                return;
+            }
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                const chosen = slashCompletions[Math.min(slashSelectedIdx, slashCompletions.length - 1)];
+                if (chosen) {
+                    setComposerText(`/${chosen.name} `);
+                    setSlashSelectedIdx(0);
+                }
+                return;
+            }
+        }
+
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             void handleSend();
@@ -138,6 +204,10 @@ export function ChatViewport() {
         };
         input.click();
     };
+
+    const canRegenerate = !isGenerating && isConnected && messages.length > 0 && !messages[messages.length - 1].is_user;
+    const canContinue = !isGenerating && isConnected && messages.length > 0;
+    const canImpersonate = !isGenerating && isConnected;
 
     return (
         <div className={styles.container}>
@@ -181,6 +251,18 @@ export function ChatViewport() {
                 </div>
 
                 <div className={styles.chatHeaderActions}>
+                    {isGenerating && (
+                        <span className={styles.generatingBadge} role="status">
+                            {generationType === 'impersonate'
+                                ? 'Impersonating...'
+                                : generationType === 'continue'
+                                    ? 'Continuing...'
+                                    : generationType === 'regenerate'
+                                        ? 'Regenerating...'
+                                        : 'Generating...'}
+                        </span>
+                    )}
+
                     {metadata.main_chat && (
                         <button
                             id="option_back_to_main"
@@ -292,6 +374,7 @@ export function ChatViewport() {
                                 index={index}
                                 message={message}
                                 isLast={index === messages.length - 1}
+                                canSwipeGenerate={isConnected && !isGenerating}
                                 isEditing={editingIndex === index}
                                 bulkEditMode={bulkEditMode}
                                 isSelected={selectedIndices.includes(index)}
@@ -321,11 +404,19 @@ export function ChatViewport() {
                                     });
                                     if (ok) await deleteMessage(index, deleteFollowing);
                                 }}
-                                onSwipe={(target) => void swipeMessage(index, target)}
+                                onSwipe={(target) => {
+                                    const isLastBot = index === messages.length - 1 && !message.is_user;
+                                    const atLastSwipe = getSwipeIndex(message) >= getSwipeCount(message) - 1;
+                                    if (target === 'right' && isLastBot && atLastSwipe && isConnected && !isGenerating) {
+                                        void generate('regenerate');
+                                        return;
+                                    }
+                                    void swipeMessage(index, target);
+                                }}
                                 onAddSwipe={async () => {
                                     const draft = await showInput({
                                         title: 'Add swipe variant',
-                                        message: 'Enter text for the new swipe alternative (LLM swipe generation arrives in Milestone 2).',
+                                        message: 'Enter text for the new swipe variant.',
                                         defaultValue: '',
                                         okText: 'Add Swipe',
                                     });
@@ -353,6 +444,28 @@ export function ChatViewport() {
 
             <footer id="send_form" className={styles.composerWrap}>
                 <div className={styles.composerInner}>
+                    {slashCompletions.length > 0 && (
+                        <div className={styles.slashMenu} role="listbox" aria-label="Slash commands">
+                            {slashCompletions.map((cmd, idx) => (
+                                <button
+                                    key={cmd.name}
+                                    type="button"
+                                    role="option"
+                                    aria-selected={idx === slashSelectedIdx}
+                                    className={`${styles.slashRow} ${idx === slashSelectedIdx ? styles.slashRowActive : ''}`}
+                                    onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        setComposerText(`/${cmd.name} `);
+                                        setSlashSelectedIdx(0);
+                                    }}
+                                >
+                                    <span className={styles.slashCmdName}>/{cmd.name}</span>
+                                    <span className={styles.slashCmdHelp}>{cmd.helpString ?? ''}</span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
                     {pendingAttachments.length > 0 && (
                         <div className={styles.attachmentsBar}>
                             {pendingAttachments.map((att, idx) => (
@@ -388,6 +501,64 @@ export function ChatViewport() {
 
                             {optionsOpen && (
                                 <div id="options" className={styles.optionsMenu} role="menu">
+                                    <button
+                                        id="option_regenerate"
+                                        type="button"
+                                        role="menuitem"
+                                        className={styles.optionItem}
+                                        disabled={!canRegenerate}
+                                        onClick={() => {
+                                            setOptionsOpen(false);
+                                            void generate('regenerate');
+                                        }}
+                                    >
+                                        <RotateCw size={14} aria-hidden="true" />
+                                        Regenerate
+                                    </button>
+                                    <button
+                                        id="option_continue"
+                                        type="button"
+                                        role="menuitem"
+                                        className={styles.optionItem}
+                                        disabled={!canContinue}
+                                        onClick={() => {
+                                            setOptionsOpen(false);
+                                            void generate('continue');
+                                        }}
+                                    >
+                                        <FastForward size={14} aria-hidden="true" />
+                                        Continue
+                                    </button>
+                                    <button
+                                        id="option_impersonate"
+                                        type="button"
+                                        role="menuitem"
+                                        className={styles.optionItem}
+                                        disabled={!canImpersonate}
+                                        onClick={() => {
+                                            setOptionsOpen(false);
+                                            void generate('impersonate');
+                                        }}
+                                    >
+                                        <UserCheck size={14} aria-hidden="true" />
+                                        Impersonate
+                                    </button>
+                                    <button
+                                        id="option_prompt_itemization"
+                                        type="button"
+                                        role="menuitem"
+                                        className={styles.optionItem}
+                                        onClick={() => {
+                                            setOptionsOpen(false);
+                                            setItemizationOpen(true);
+                                        }}
+                                    >
+                                        <FileCode2 size={14} aria-hidden="true" />
+                                        Prompt itemization
+                                    </button>
+
+                                    <div className={styles.optionDivider} />
+
                                     <button
                                         type="button"
                                         role="menuitem"
@@ -477,23 +648,45 @@ export function ChatViewport() {
                             id="send_textarea"
                             className={styles.textarea}
                             rows={1}
-                            placeholder={`Message ${entityName}... (Enter to send, Shift+Enter for newline)`}
+                            placeholder={`Message ${entityName}... or type / for commands`}
                             value={composerText}
-                            onChange={(e) => setComposerText(e.target.value)}
+                            onChange={(e) => {
+                                setComposerText(e.target.value);
+                                setSlashSelectedIdx(0);
+                            }}
                             onKeyDown={handleComposerKeyDown}
                         />
 
-                        <button
-                            id="send_but"
-                            type="button"
-                            className={styles.sendBtn}
-                            onClick={() => void handleSend()}
-                            disabled={!composerText.trim() && pendingAttachments.length === 0}
-                            title="Send message"
-                            aria-label="Send message"
-                        >
-                            <Send size={17} aria-hidden="true" />
-                        </button>
+                        {isGenerating ? (
+                            <button
+                                id="mes_stop"
+                                type="button"
+                                className={styles.stopBtn}
+                                onClick={stopGeneration}
+                                title="Stop generation"
+                                aria-label="Stop generation"
+                            >
+                                <Square size={15} aria-hidden="true" />
+                            </button>
+                        ) : (
+                            <button
+                                id="send_but"
+                                type="button"
+                                className={styles.sendBtn}
+                                onClick={() => void handleSend()}
+                                disabled={!composerText.trim() && pendingAttachments.length === 0 && !isConnected}
+                                title={
+                                    composerText.trim().startsWith('/')
+                                        ? 'Run slash command'
+                                        : !composerText.trim() && isConnected
+                                            ? 'Generate reply'
+                                            : 'Send message'
+                                }
+                                aria-label="Send message"
+                            >
+                                <Send size={17} aria-hidden="true" />
+                            </button>
+                        )}
                     </div>
                 </div>
             </footer>
@@ -505,6 +698,7 @@ interface ChatMessageRowProps {
     index: number;
     message: ChatMessage;
     isLast: boolean;
+    canSwipeGenerate: boolean;
     isEditing: boolean;
     bulkEditMode: boolean;
     isSelected: boolean;
@@ -530,6 +724,7 @@ function ChatMessageRow({
     index,
     message,
     isLast,
+    canSwipeGenerate,
     isEditing,
     bulkEditMode,
     isSelected,
@@ -565,6 +760,7 @@ function ChatMessageRow({
     const swipeCount = getSwipeCount(message);
     const swipeIdx = getSwipeIndex(message);
     const showSwipes = !message.is_user && (swipeCount > 1 || isLast || index === 0);
+    const canGenerateRightSwipe = isLast && !message.is_user && canSwipeGenerate && swipeIdx >= swipeCount - 1;
 
     const avatarSrc = message.force_avatar
         ? message.force_avatar
@@ -702,10 +898,10 @@ function ChatMessageRow({
                                 <button
                                     type="button"
                                     className={styles.swipeBtn}
-                                    disabled={swipeCount <= 1}
+                                    disabled={swipeCount <= 1 && !canGenerateRightSwipe}
                                     onClick={() => onSwipe('right')}
-                                    title="Next swipe"
-                                    aria-label="Next swipe"
+                                    title={canGenerateRightSwipe ? 'Generate new swipe' : 'Next swipe'}
+                                    aria-label={canGenerateRightSwipe ? 'Generate new swipe' : 'Next swipe'}
                                 >
                                     <ChevronRight size={14} aria-hidden="true" />
                                 </button>

@@ -42,13 +42,19 @@ import {
 } from '@/lib/i18n';
 import { useCharacterStore } from '@/stores/useCharacterStore';
 import { useChatStore } from '@/stores/useChatStore';
+import { useConnectionStore } from '@/stores/useConnectionStore';
+import { useGenerationStore } from '@/stores/useGenerationStore';
 import { usePersonaStore } from '@/stores/usePersonaStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useUiStore } from '@/stores/useUiStore';
 import { WelcomeScreen } from '@/components/WelcomeScreen';
 import { ChatViewport } from '@/components/chat/ChatViewport';
 import { ChatManagerModal } from '@/components/chat/ChatManagerModal';
+import { PromptItemizationModal } from '@/components/chat/PromptItemizationModal';
+import { AiConfigDrawer } from '@/components/drawers/AiConfigDrawer';
+import { ApiConnectionsDrawer } from '@/components/drawers/ApiConnectionsDrawer';
 import { CharactersDrawer } from '@/components/drawers/CharactersDrawer';
+import { FormattingDrawer } from '@/components/drawers/FormattingDrawer';
 import { PersonaDrawer } from '@/components/drawers/PersonaDrawer';
 import styles from './StudioBootstrap.module.css';
 
@@ -61,9 +67,9 @@ interface NavDrawerItem {
 }
 
 const NAV_ITEMS: NavDrawerItem[] = [
-    { id: 'ai-config', domId: 'ai-config-button', label: 'AI Settings', milestone: 'Milestone 2', icon: SlidersHorizontal },
-    { id: 'api-connections', domId: 'sys-settings-button', label: 'API', milestone: 'Milestone 2', icon: Plug },
-    { id: 'formatting', domId: 'advanced-formatting-button', label: 'Formatting', milestone: 'Milestone 2', icon: Type },
+    { id: 'ai-config', domId: 'ai-config-button', label: 'AI Settings', milestone: 'Active', icon: SlidersHorizontal },
+    { id: 'api-connections', domId: 'sys-settings-button', label: 'API', milestone: 'Active', icon: Plug },
+    { id: 'formatting', domId: 'advanced-formatting-button', label: 'Formatting', milestone: 'Active', icon: Type },
     { id: 'scripts', domId: 'Scripts-SP-button', label: 'Scripts', milestone: 'Milestone 3', icon: Code2 },
     { id: 'world-info', domId: 'WI-SP-button', label: 'World Info', milestone: 'Milestone 3', icon: BookOpen },
     { id: 'user-settings', domId: 'user-settings-button', label: 'Settings', milestone: 'Active', icon: Settings },
@@ -138,6 +144,8 @@ export function StudioBootstrap() {
             if (e.key === 'Escape') {
                 if (useUiStore.getState().searchOpen) {
                     setSearchOpen(false);
+                } else if (useGenerationStore.getState().itemizationOpen) {
+                    useGenerationStore.getState().setItemizationOpen(false);
                 } else if (useUiStore.getState().chatManagerOpen) {
                     useUiStore.getState().setChatManagerOpen(false);
                 } else if (useUiStore.getState().activeDrawer) {
@@ -167,6 +175,7 @@ export function StudioBootstrap() {
             const [ver, scriptList] = await Promise.all([
                 fetchVersion().catch(() => null),
                 fetchScriptsList().catch(() => []),
+                useConnectionStore.getState().loadSecrets(),
                 loadAllCharacters(),
                 loadPersonaAvatars(),
                 loadRecentChats(),
@@ -362,7 +371,19 @@ export function StudioBootstrap() {
                             </button>
                         </div>
 
-                        {activeDrawer === 'characters' ? (
+                        {activeDrawer === 'ai-config' ? (
+                            <div className={styles.drawerBody}>
+                                <AiConfigDrawer />
+                            </div>
+                        ) : activeDrawer === 'api-connections' ? (
+                            <div className={styles.drawerBody}>
+                                <ApiConnectionsDrawer />
+                            </div>
+                        ) : activeDrawer === 'formatting' ? (
+                            <div className={styles.drawerBody}>
+                                <FormattingDrawer />
+                            </div>
+                        ) : activeDrawer === 'characters' ? (
                             <div className={styles.drawerBody}>
                                 <CharactersDrawer />
                             </div>
@@ -537,6 +558,7 @@ export function StudioBootstrap() {
             </div>
 
             <ChatManagerModal />
+            <PromptItemizationModal />
 
             {dragDepth > 0 && (
                 <div className={styles.dropOverlay} aria-hidden="true">

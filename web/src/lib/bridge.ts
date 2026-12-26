@@ -3,15 +3,37 @@
 /**
  * Compatibility bridge exposing `window.SillyTavern.getContext()` backed directly
  * by the Next.js Zustand stores and core TypeScript engines.
- * Updated for Milestone 1 with live chat, character, group, swipe, and persona APIs.
+ * Updated through Milestone 2 with live generation, macros, variables, slash commands,
+ * extension prompt injection, and API/preset settings.
  */
 
 import { getCharacterThumbnailUrl, getRequestHeaders } from '@/lib/api';
 import { eventSource, event_types } from '@/lib/events';
 import { addLocaleData, getCurrentLocale, t, translate } from '@/lib/i18n';
+import {
+    MacrosParser,
+    addGlobalVariable,
+    addLocalVariable,
+    deleteGlobalVariable,
+    deleteLocalVariable,
+    getGlobalVariable,
+    getLocalVariable,
+    macros,
+    setGlobalVariable,
+    setLocalVariable,
+    substituteParams,
+} from '@/lib/macros';
+import { SlashCommandParser, executeSlashCommands } from '@/lib/slash-commands';
 import { accountStorage } from '@/lib/storage';
 import { useCharacterStore } from '@/stores/useCharacterStore';
 import { useChatStore } from '@/stores/useChatStore';
+import { useConnectionStore } from '@/stores/useConnectionStore';
+import {
+    registerBeforePromptHook,
+    setExtensionPrompt,
+    useGenerationStore,
+    type GenerationType,
+} from '@/stores/useGenerationStore';
 import { usePersonaStore } from '@/stores/usePersonaStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useUiStore } from '@/stores/useUiStore';
@@ -25,6 +47,9 @@ export interface SillyTavernBridgeContext {
     saveSettingsDebounced: () => void;
     powerUserSettings: ReturnType<typeof useSettingsStore.getState>['powerUser'];
     extensionSettings: ReturnType<typeof useSettingsStore.getState>['extensionSettings'];
+    chatCompletionSettings: ReturnType<ReturnType<typeof useConnectionStore.getState>['getOaiSettings']>;
+    textCompletionSettings: ReturnType<ReturnType<typeof useConnectionStore.getState>['getTextGenSettings']>;
+    mainApi: ReturnType<ReturnType<typeof useConnectionStore.getState>['getMainApi']>;
     characters: ReturnType<typeof useCharacterStore.getState>['characters'];
     groups: ReturnType<typeof useCharacterStore.getState>['groups'];
     chat: ReturnType<typeof useChatStore.getState>['messages'];
@@ -35,6 +60,31 @@ export interface SillyTavernBridgeContext {
     name1: string;
     name2: string;
     onlineStatus: string;
+    isGenerating: boolean;
+    generate: (type?: GenerationType, options?: { quietPrompt?: string; forceCharAvatar?: string }) => Promise<string>;
+    stopGeneration: () => void;
+    setExtensionPrompt: typeof setExtensionPrompt;
+    registerBeforePromptHook: typeof registerBeforePromptHook;
+    substituteParams: typeof substituteParams;
+    macros: typeof macros;
+    MacrosParser: typeof MacrosParser;
+    SlashCommandParser: typeof SlashCommandParser;
+    executeSlashCommands: typeof executeSlashCommands;
+    executeSlashCommandsWithOptions: (script: string) => ReturnType<typeof executeSlashCommands>;
+    variables: {
+        local: {
+            get: typeof getLocalVariable;
+            set: typeof setLocalVariable;
+            add: typeof addLocalVariable;
+            del: typeof deleteLocalVariable;
+        };
+        global: {
+            get: typeof getGlobalVariable;
+            set: typeof setGlobalVariable;
+            add: typeof addGlobalVariable;
+            del: typeof deleteGlobalVariable;
+        };
+    };
     getCurrentChatId: () => string | null;
     openCharacterChat: (fileName: string) => Promise<void>;
     openGroupChat: (groupId: string, chatId?: string) => Promise<void>;
@@ -78,6 +128,8 @@ export function getBridgeContext(): SillyTavernBridgeContext {
     const settingsState = useSettingsStore.getState();
     const charState = useCharacterStore.getState();
     const chatState = useChatStore.getState();
+    const connState = useConnectionStore.getState();
+    const genState = useGenerationStore.getState();
     const personaState = usePersonaStore.getState();
     const uiState = useUiStore.getState();
 
@@ -96,6 +148,9 @@ export function getBridgeContext(): SillyTavernBridgeContext {
         saveSettingsDebounced: settingsState.saveDebounced,
         powerUserSettings: settingsState.powerUser,
         extensionSettings: settingsState.extensionSettings,
+        chatCompletionSettings: connState.getOaiSettings(),
+        textCompletionSettings: connState.getTextGenSettings(),
+        mainApi: connState.getMainApi(),
         characters: charState.characters,
         groups: charState.groups,
         chat: chatState.messages,
@@ -106,6 +161,31 @@ export function getBridgeContext(): SillyTavernBridgeContext {
         name1: personaState.getActivePersonaName(),
         name2: activeChar?.name ?? activeGroup?.name ?? '',
         onlineStatus: uiState.onlineStatus,
+        isGenerating: genState.isGenerating,
+        generate: (type, options) => useGenerationStore.getState().generate(type, options),
+        stopGeneration: () => useGenerationStore.getState().stopGeneration(),
+        setExtensionPrompt,
+        registerBeforePromptHook,
+        substituteParams,
+        macros,
+        MacrosParser,
+        SlashCommandParser,
+        executeSlashCommands,
+        executeSlashCommandsWithOptions: (script) => executeSlashCommands(script),
+        variables: {
+            local: {
+                get: getLocalVariable,
+                set: setLocalVariable,
+                add: addLocalVariable,
+                del: deleteLocalVariable,
+            },
+            global: {
+                get: getGlobalVariable,
+                set: setGlobalVariable,
+                add: addGlobalVariable,
+                del: deleteGlobalVariable,
+            },
+        },
         getCurrentChatId: () => useChatStore.getState().chatId,
         openCharacterChat: async (fileName: string) => {
             const avatar = useChatStore.getState().characterAvatar;
