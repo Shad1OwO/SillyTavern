@@ -1267,7 +1267,7 @@ router.post('/search', validateAvatarUrlMiddleware, async function (request, res
 
 router.post('/recent', async function (request, response) {
     try {
-        /** @type {import('../../public/scripts/welcome-screen.js').PinnedChat[]} */
+        /** @type {{ file_name: string, avatar?: string, group?: string }[]} */
         const pinnedChats = Array.isArray(request.body.pinned) ? request.body.pinned : [];
         const allChatFiles = await listAllChatFiles(request.user.directories);
 

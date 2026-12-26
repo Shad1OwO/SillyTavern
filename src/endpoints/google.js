@@ -10,7 +10,7 @@ import lodash from 'lodash';
 import { readSecret, SECRET_KEYS } from './secrets.js';
 import { GEMINI_SAFETY, VERTEX_SAFETY } from '../constants.js';
 import { delay, getConfigValue, isValidHostLabel, trimTrailingSlash } from '../util.js';
-import { isGeminiDeveloperTts, resolveGoogleTtsModel } from '../../public/scripts/extensions/tts/google-native-models.js';
+import { isGeminiDeveloperTts, resolveGoogleTtsModel } from '../google-native-models.js';
 
 const API_MAKERSUITE = 'https://generativelanguage.googleapis.com';
 const API_VERTEX_AI = 'https://us-central1-aiplatform.googleapis.com';

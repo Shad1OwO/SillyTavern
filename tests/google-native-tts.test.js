@@ -14,7 +14,7 @@ jest.unstable_mockModule('../src/endpoints/secrets.js', () => ({
 }));
 
 const { router } = await import('../src/endpoints/google.js');
-const { resolveGoogleTtsModel } = await import('../public/scripts/extensions/tts/google-native-models.js');
+const { resolveGoogleTtsModel } = await import('../src/google-native-models.js');
 const { handle } = router.stack.find(layer => layer.route?.path === '/generate-native-tts').route.stack[0];
 
 const text = 'Good morning!';

@@ -6,7 +6,6 @@ import ipRegex from 'ip-regex';
 import envPaths from 'env-paths';
 import { color, getConfigValue, stringToBool } from './util.js';
 import { initConfig } from './config-init.js';
-import { serverDirectory } from './server-directory.js';
 
 /**
  * @typedef {object} CommandLineArguments Parsed command line arguments
@@ -36,7 +35,6 @@ import { serverDirectory } from './server-directory.js';
  * @property {boolean} requestProxyEnabled If enable outgoing request proxy
  * @property {string} requestProxyUrl Request proxy URL
  * @property {string[]} requestProxyBypass Request proxy bypass list
- * @property {boolean} nextUi Whether to serve the Next.js frontend UI from web/
  * @property {function(): URL} getIPv4ListenUrl Get IPv4 listen URL
  * @property {function(): URL} getIPv6ListenUrl Get IPv6 listen URL
  * @property {function(import('./server-startup.js').ServerStartupResult): Promise<string>} getBrowserLaunchHostname Get browser launch hostname
@@ -83,7 +81,6 @@ export class CommandLineParser {
             requestProxyEnabled: false,
             requestProxyUrl: '',
             requestProxyBypass: [],
-            nextUi: false,
             getIPv4ListenUrl: function () {
                 throw new Error('getIPv4ListenUrl is not implemented');
             },
@@ -246,16 +243,6 @@ export class CommandLineParser {
                 default: null,
                 describe: 'Interval in seconds to write a heartbeat file. 0 to disable.',
             })
-            .option('nextUi', {
-                type: 'boolean',
-                default: null,
-                describe: 'Serve the Next.js frontend UI from web/ instead of legacy public/index.html',
-            })
-            .option('legacyUi', {
-                type: 'boolean',
-                default: null,
-                describe: 'Serve the legacy public/index.html frontend instead of the Next.js UI',
-            })
             /* DEPRECATED options */
             .option('autorun', {
                 type: 'boolean',
@@ -309,13 +296,6 @@ export class CommandLineParser {
             console.warn(color.yellow(`Warning: Failed to create data root directory at ${dataRoot}. Please make sure the path is correct and writable.`), err);
         }
 
-        const nextBuildExists = fs.existsSync(path.join(serverDirectory, 'web', '.next', 'BUILD_ID'));
-        const explicitLegacyUi = cliArguments.legacyUi === true || process.env.ST_LEGACY_UI === '1' || process.env.ST_NEXT_UI === '0';
-        const rawConfigNextUi = getConfigValue('nextUi.enabled', null);
-        const configNextUi = rawConfigNextUi === null ? null : stringToBool(rawConfigNextUi);
-        const explicitNextUi = cliArguments.nextUi ?? (process.env.ST_NEXT_UI === '1' ? true : null) ?? configNextUi;
-        const resolvedNextUi = explicitLegacyUi ? false : (explicitNextUi ?? nextBuildExists);
-
         /** @type {CommandLineArguments} */
         const result = {
             configPath: configPath,
@@ -344,7 +324,6 @@ export class CommandLineParser {
             requestProxyEnabled: cliArguments.requestProxyEnabled ?? getConfigValue('requestProxy.enabled', defaultConfig.requestProxyEnabled, 'boolean'),
             requestProxyUrl: cliArguments.requestProxyUrl ?? getConfigValue('requestProxy.url', defaultConfig.requestProxyUrl),
             requestProxyBypass: cliArguments.requestProxyBypass ?? getConfigValue('requestProxy.bypass', defaultConfig.requestProxyBypass),
-            nextUi: resolvedNextUi,
             getIPv4ListenUrl: function () {
                 const isValid = ipRegex.v4({ exact: true }).test(this.listenAddressIPv4);
                 return new URL(

@@ -29,10 +29,13 @@ RUN \
   chown -R node:node config data plugins public/scripts/extensions/third-party backups && \
   ln -s "./config/config.yaml" "config.yaml"
 
-# Pre-compile public libraries
+# Build the Next.js frontend (build tooling needs dev dependencies)
 RUN \
-  echo "*** Run Webpack ***" && \
-  node "./docker/build-lib.js"
+  echo "*** Build Next.js UI ***" && \
+  cd web && \
+  NODE_ENV=development npm ci --no-audit --no-fund --loglevel=error --no-progress --include=dev && \
+  NODE_ENV=production npm run build && \
+  npm cache clean --force
 
 # Set the entrypoint script and cleanup
 RUN \

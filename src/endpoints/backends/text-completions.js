@@ -21,7 +21,7 @@ export const router = express.Router();
 
 /**
  * Hosted providers with one official API host. Requests for these types always use this URL.
- * Keep in sync with the server constants in public/scripts/textgen-settings.js.
+ * Keep in sync with the client constants in web/src.
  */
 const HOSTED_PROVIDER_SERVERS = Object.freeze({
     [TEXTGEN_TYPES.TOGETHERAI]: 'https://api.together.xyz',

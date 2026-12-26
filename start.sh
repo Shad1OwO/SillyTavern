@@ -12,5 +12,12 @@ echo "Installing Node Modules..."
 export NODE_ENV=production
 npm install --no-save --no-audit --no-fund --loglevel=error --no-progress --omit=dev --ignore-scripts
 
+echo "Building the Next.js UI..."
+npm --prefix web install --no-audit --no-fund --loglevel=error --no-progress --include=dev
+if [ ! -f "web/.next/BUILD_ID" ]
+then
+    npm --prefix web run build
+fi
+
 echo "Entering SillyTavern..."
 node "server.js" "$@"

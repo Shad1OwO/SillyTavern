@@ -170,24 +170,6 @@
     opacity: 0.8;
 }
 
-.legacyLink {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 7px 10px;
-    border-radius: var(--st-radius-sm);
-    color: var(--st-text-muted);
-    font-size: 0.84rem;
-    border: 1px solid transparent;
-}
-
-.legacyLink:hover {
-    text-decoration: none;
-    color: var(--st-text-primary);
-    background: var(--st-surface-hover);
-}
-
 .workspace {
     flex: 1;
     min-height: 0;

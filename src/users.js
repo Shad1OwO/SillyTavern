@@ -1114,11 +1114,11 @@ export async function loginPageMiddleware(request, response, next) {
         console.error('Error during auto-login:', error);
     }
 
-    if (globalThis.COMMAND_LINE_ARGS?.nextUi && typeof next === 'function') {
+    if (typeof next === 'function') {
         return next();
     }
 
-    return response.sendFile('login.html', { root: path.join(serverDirectory, 'public') });
+    return response.sendStatus(404);
 }
 
 /**

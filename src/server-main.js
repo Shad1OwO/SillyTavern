@@ -41,7 +41,6 @@ import {
     migratePublicOverrides,
 } from './users.js';
 
-import getWebpackServeMiddleware from './middleware/webpack-serve.js';
 import basicAuthMiddleware from './middleware/basicAuth.js';
 import getWhitelistMiddleware from './middleware/whitelist.js';
 import accessLoggerMiddleware, { getAccessLogPath, migrateAccessLog } from './middleware/accessLogWriter.js';
@@ -212,8 +211,7 @@ if (!cliArgs.disableCsrf) {
 /** @type {{ handle: import('express').RequestHandler, close: () => Promise<void> } | null} */
 let nextUiAdapter = null;
 
-// Static files
-// Host index page
+// Host Next.js app root
 app.get('/', cacheBuster.middleware, (request, response, next) => {
     if (shouldRedirectToLogin(request)) {
         const query = request.url.split('?')[1];
@@ -225,18 +223,7 @@ app.get('/', cacheBuster.middleware, (request, response, next) => {
         return nextUiAdapter.handle(request, response, next);
     }
 
-    return response.sendFile('index.html', { root: path.join(serverDirectory, 'public') });
-});
-
-// Explicit fallback to legacy UI during Next.js migration
-app.get('/legacy', cacheBuster.middleware, (request, response) => {
-    if (shouldRedirectToLogin(request)) {
-        const query = request.url.split('?')[1];
-        const redirectUrl = query ? `/login?${query}` : '/login';
-        return response.redirect(redirectUrl);
-    }
-
-    return response.sendFile('index.html', { root: path.join(serverDirectory, 'public') });
+    return response.status(503).send('Next.js frontend is still starting up.');
 });
 
 // Callback endpoint for OAuth PKCE flows (e.g. OpenRouter)
@@ -250,15 +237,15 @@ app.get('/callback/:source?', (request, response) => {
     return response.redirect(307, path);
 });
 
-// Host login page (delegates to Next.js /login when --nextUi is active)
+// Host Next.js login page
 app.get('/login', loginPageMiddleware, (request, response, next) => {
     if (nextUiAdapter) {
         return nextUiAdapter.handle(request, response, next);
     }
-    return next();
+    return response.status(503).send('Next.js frontend is still starting up.');
 });
 
-// Next.js static chunks & assets when mounted in Express (app.all preserves the /_next prefix in request.url)
+// Next.js static chunks & assets (app.all preserves the /_next prefix in request.url)
 app.all('/_next/*', (request, response, next) => {
     if (nextUiAdapter) {
         return nextUiAdapter.handle(request, response, next);
@@ -266,9 +253,7 @@ app.all('/_next/*', (request, response, next) => {
     return next();
 });
 
-// Host frontend assets
-const webpackMiddleware = getWebpackServeMiddleware();
-app.use(webpackMiddleware);
+// Host shared static assets (locales, icons, sounds, avatars, global extensions)
 app.use(userCssMiddleware);
 app.use(express.static(path.join(serverDirectory, 'public'), {}));
 
@@ -387,14 +372,9 @@ async function preSetupTasks() {
     // Add request proxy.
     initRequestProxy({ enabled: cliArgs.requestProxyEnabled, url: cliArgs.requestProxyUrl, bypass: cliArgs.requestProxyBypass, enableKeepAlive: cliArgs.enableKeepAlive, privateRequestFilterEnabled });
 
-    // Wait for frontend libs to compile
-    await webpackMiddleware.runWebpackCompiler({ pruneCache: true });
-
-    // Mount built Next.js frontend when enabled (default when web/.next is built; override via --legacyUi)
-    if (cliArgs.nextUi) {
-        nextUiAdapter = await createNextUiAdapter({ dev: false });
-        console.log(color.green('Next.js UI active on / (legacy UI available at /legacy or via --legacyUi)'));
-    }
+    // Mount the built Next.js frontend, which is the only UI.
+    nextUiAdapter = await createNextUiAdapter({ dev: false });
+    console.log(color.green('Next.js UI active on /'));
 }
 
 /**

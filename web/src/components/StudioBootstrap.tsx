@@ -13,7 +13,6 @@ import {
     UserCircle2,
     Users,
     Search,
-    ExternalLink,
     X,
     Menu,
     RefreshCw,
@@ -317,10 +316,6 @@ export function StudioBootstrap() {
                             <kbd className={styles.kbd}>Ctrl+K</kbd>
                         </button>
                     )}
-                    <a href="/legacy" className={styles.legacyLink} title="Open legacy SillyTavern UI">
-                        <ExternalLink size={14} aria-hidden="true" />
-                        {isModern && <span>Legacy UI</span>}
-                    </a>
                 </div>
             </header>
 
