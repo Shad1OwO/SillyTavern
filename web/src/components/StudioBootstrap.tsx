@@ -40,22 +40,31 @@ import {
     subscribeLocaleChange,
     translate,
 } from '@/lib/i18n';
+import { initMilestone3Hooks } from '@/lib/generation-hooks';
+import { useLorebookInspectorStore } from '@/lib/lorebook-inspector';
+import { usePromptCacheStore } from '@/lib/prompt-cache-optimizer';
 import { useCharacterStore } from '@/stores/useCharacterStore';
 import { useChatStore } from '@/stores/useChatStore';
 import { useConnectionStore } from '@/stores/useConnectionStore';
 import { useGenerationStore } from '@/stores/useGenerationStore';
 import { usePersonaStore } from '@/stores/usePersonaStore';
+import { useScriptsStore } from '@/stores/useScriptsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { useWorldInfoStore } from '@/stores/useWorldInfoStore';
 import { WelcomeScreen } from '@/components/WelcomeScreen';
 import { ChatViewport } from '@/components/chat/ChatViewport';
 import { ChatManagerModal } from '@/components/chat/ChatManagerModal';
+import { LorebookInspectorModal } from '@/components/chat/LorebookInspectorModal';
+import { PromptCacheModal } from '@/components/chat/PromptCacheModal';
 import { PromptItemizationModal } from '@/components/chat/PromptItemizationModal';
 import { AiConfigDrawer } from '@/components/drawers/AiConfigDrawer';
 import { ApiConnectionsDrawer } from '@/components/drawers/ApiConnectionsDrawer';
 import { CharactersDrawer } from '@/components/drawers/CharactersDrawer';
 import { FormattingDrawer } from '@/components/drawers/FormattingDrawer';
 import { PersonaDrawer } from '@/components/drawers/PersonaDrawer';
+import { ScriptsDrawer } from '@/components/drawers/ScriptsDrawer';
+import { WorldInfoDrawer } from '@/components/drawers/WorldInfoDrawer';
 import styles from './StudioBootstrap.module.css';
 
 interface NavDrawerItem {
@@ -70,8 +79,8 @@ const NAV_ITEMS: NavDrawerItem[] = [
     { id: 'ai-config', domId: 'ai-config-button', label: 'AI Settings', milestone: 'Active', icon: SlidersHorizontal },
     { id: 'api-connections', domId: 'sys-settings-button', label: 'API', milestone: 'Active', icon: Plug },
     { id: 'formatting', domId: 'advanced-formatting-button', label: 'Formatting', milestone: 'Active', icon: Type },
-    { id: 'scripts', domId: 'Scripts-SP-button', label: 'Scripts', milestone: 'Milestone 3', icon: Code2 },
-    { id: 'world-info', domId: 'WI-SP-button', label: 'World Info', milestone: 'Milestone 3', icon: BookOpen },
+    { id: 'scripts', domId: 'Scripts-SP-button', label: 'Scripts', milestone: 'Active', icon: Code2 },
+    { id: 'world-info', domId: 'WI-SP-button', label: 'World Info', milestone: 'Active', icon: BookOpen },
     { id: 'user-settings', domId: 'user-settings-button', label: 'Settings', milestone: 'Active', icon: Settings },
     { id: 'extensions', domId: 'extensions-settings-button', label: 'Extensions', milestone: 'Milestone 4', icon: Puzzle },
     { id: 'personas', domId: 'persona-management-button', label: 'Persona', milestone: 'Active', icon: UserCircle2 },
@@ -144,6 +153,10 @@ export function StudioBootstrap() {
             if (e.key === 'Escape') {
                 if (useUiStore.getState().searchOpen) {
                     setSearchOpen(false);
+                } else if (useLorebookInspectorStore.getState().open) {
+                    useLorebookInspectorStore.getState().setOpen(false);
+                } else if (usePromptCacheStore.getState().dashboardOpen) {
+                    usePromptCacheStore.getState().setDashboardOpen(false);
                 } else if (useGenerationStore.getState().itemizationOpen) {
                     useGenerationStore.getState().setItemizationOpen(false);
                 } else if (useUiStore.getState().chatManagerOpen) {
@@ -161,6 +174,7 @@ export function StudioBootstrap() {
         setBootstrapState('loading', null);
         try {
             installSillyTavernBridge();
+            initMilestone3Hooks();
             await ensureCsrfToken(true);
             await initLocales();
 
@@ -176,6 +190,8 @@ export function StudioBootstrap() {
                 fetchVersion().catch(() => null),
                 fetchScriptsList().catch(() => []),
                 useConnectionStore.getState().loadSecrets(),
+                useWorldInfoStore.getState().loadBookList(),
+                useScriptsStore.getState().loadAll(),
                 loadAllCharacters(),
                 loadPersonaAvatars(),
                 loadRecentChats(),
@@ -383,6 +399,14 @@ export function StudioBootstrap() {
                             <div className={styles.drawerBody}>
                                 <FormattingDrawer />
                             </div>
+                        ) : activeDrawer === 'scripts' ? (
+                            <div className={styles.drawerBody}>
+                                <ScriptsDrawer />
+                            </div>
+                        ) : activeDrawer === 'world-info' ? (
+                            <div className={styles.drawerBody}>
+                                <WorldInfoDrawer />
+                            </div>
                         ) : activeDrawer === 'characters' ? (
                             <div className={styles.drawerBody}>
                                 <CharactersDrawer />
@@ -559,6 +583,8 @@ export function StudioBootstrap() {
 
             <ChatManagerModal />
             <PromptItemizationModal />
+            <LorebookInspectorModal />
+            <PromptCacheModal />
 
             {dragDepth > 0 && (
                 <div className={styles.dropOverlay} aria-hidden="true">

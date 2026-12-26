@@ -1,7 +1,7 @@
 'use client';
 
 import { create } from 'zustand';
-import type { ChatMessage } from '@/types/sillytavern';
+import type { CharacterSummary, ChatMessage } from '@/types/sillytavern';
 import { eventSource, event_types } from '@/lib/events';
 import {
     extractNonStreamingReply,
@@ -25,6 +25,7 @@ export type GenerationType = 'normal' | 'continue' | 'regenerate' | 'impersonate
 
 export interface BeforePromptContext {
     type: GenerationType;
+    character: CharacterSummary | null;
     messages: ChatMessage[];
     maxContext: number;
     isDryRun: boolean;
@@ -34,6 +35,11 @@ export interface BeforePromptAugmentation {
     worldInfoBefore?: string;
     worldInfoAfter?: string;
     worldInfoDepth?: Array<{ content: string; depth: number; role: 'system' | 'user' | 'assistant' }>;
+    anBefore?: string[];
+    anAfter?: string[];
+    emTop?: string[];
+    emBottom?: string[];
+    outletEntries?: Record<string, string[]>;
     characterOverrides?: Partial<Record<'description' | 'personality' | 'scenario' | 'mes_example' | 'creator_notes', string>>;
 }
 
@@ -46,7 +52,7 @@ const extensionPromptsMap = new Map<
 >();
 
 /**
- * Allows Milestone 3 engines (World Info, JS Scripts, Lorebook Inspector) to plug directly
+ * Allows World Info, JS Scripts, and Lorebook Inspector engines to plug directly
  * into the Generate() pipeline cleanly without modifying core generation code.
  */
 export function registerBeforePromptHook(hook: BeforePromptHook): () => void {
@@ -167,15 +173,21 @@ export const useGenerationStore = create<GenerationStoreState>((set, get) => ({
                 }
             }
 
-            // Run before-prompt augmentation hooks (World Info & JS Scripts plug in here in Milestone 3)
+            // Run before-prompt augmentation hooks (World Info & Dedicated JS Scripts)
             let worldInfoBefore = '';
             let worldInfoAfter = '';
             const worldInfoDepth: Array<{ content: string; depth: number; role: 'system' | 'user' | 'assistant' }> = [];
+            const anBefore: string[] = [];
+            const anAfter: string[] = [];
+            const emTop: string[] = [];
+            const emBottom: string[] = [];
+            const outletEntries: Record<string, string[]> = {};
             let effectiveCharacter = targetCharacter;
 
             for (const hook of beforePromptHooks) {
                 const aug = await hook({
                     type,
+                    character: effectiveCharacter,
                     messages: workingMessages,
                     maxContext,
                     isDryRun: false,
@@ -189,6 +201,15 @@ export const useGenerationStore = create<GenerationStoreState>((set, get) => ({
                 }
                 if (Array.isArray(aug.worldInfoDepth)) {
                     worldInfoDepth.push(...aug.worldInfoDepth);
+                }
+                if (Array.isArray(aug.anBefore)) anBefore.push(...aug.anBefore);
+                if (Array.isArray(aug.anAfter)) anAfter.push(...aug.anAfter);
+                if (Array.isArray(aug.emTop)) emTop.push(...aug.emTop);
+                if (Array.isArray(aug.emBottom)) emBottom.push(...aug.emBottom);
+                if (aug.outletEntries) {
+                    for (const [k, v] of Object.entries(aug.outletEntries)) {
+                        outletEntries[k] = [...(outletEntries[k] ?? []), ...v];
+                    }
                 }
                 if (aug.characterOverrides && effectiveCharacter) {
                     effectiveCharacter = {
@@ -217,7 +238,7 @@ export const useGenerationStore = create<GenerationStoreState>((set, get) => ({
                 type,
                 character: effectiveCharacter,
                 messages: workingMessages,
-                metadata: chatStore.metadata,
+                metadata: useChatStore.getState().metadata,
                 userName,
                 charName,
                 personaDescription,
@@ -228,6 +249,11 @@ export const useGenerationStore = create<GenerationStoreState>((set, get) => ({
                 worldInfoBefore,
                 worldInfoAfter,
                 worldInfoDepth,
+                anBefore,
+                anAfter,
+                emTop,
+                emBottom,
+                outletEntries,
                 extensionPrompts: Array.from(extensionPromptsMap.values()),
                 quietPrompt: options.quietPrompt,
                 instruct: connStore.getActiveInstruct(),
@@ -309,6 +335,7 @@ export const useGenerationStore = create<GenerationStoreState>((set, get) => ({
                 }
 
                 await eventSource.emit(event_types.CHAT_COMPLETION_SETTINGS_READY, generateData);
+                await eventSource.emit(event_types.GENERATE_AFTER_DATA, generateData, false);
                 response = await openChatCompletionGenerate(generateData, controller.signal);
             } else {
                 const generateData: Record<string, unknown> = {
@@ -326,6 +353,7 @@ export const useGenerationStore = create<GenerationStoreState>((set, get) => ({
                 };
                 if (tg.seed >= 0) generateData.seed = tg.seed;
                 await eventSource.emit(event_types.TEXT_COMPLETION_SETTINGS_READY, generateData);
+                await eventSource.emit(event_types.GENERATE_AFTER_DATA, generateData, false);
                 response = await openTextCompletionGenerate(generateData, controller.signal);
             }
 
@@ -366,6 +394,9 @@ export const useGenerationStore = create<GenerationStoreState>((set, get) => ({
                         const parsed = JSON.parse(sse.data) as Record<string, unknown>;
                         const delta = extractStreamDelta(parsed);
                         if (delta.usage) finalUsage = delta.usage;
+                        else if (parsed.usageMetadata && typeof parsed.usageMetadata === 'object') {
+                            finalUsage = { usageMetadata: parsed.usageMetadata };
+                        }
                         if (delta.text || delta.reasoning) {
                             accumulatedText += delta.text;
                             accumulatedReasoning += delta.reasoning;
@@ -382,10 +413,13 @@ export const useGenerationStore = create<GenerationStoreState>((set, get) => ({
                 accumulatedText = extracted.text;
                 accumulatedReasoning = extracted.reasoning;
                 if (extracted.usage) finalUsage = extracted.usage;
+                else if (json.usageMetadata && typeof json.usageMetadata === 'object') {
+                    finalUsage = { usageMetadata: json.usageMetadata };
+                }
                 applyLiveUpdate(accumulatedText, accumulatedReasoning);
             }
 
-            // Finalize gen_finished and persist to Express chat JSONL
+            // Finalize gen_finished, notify listeners (Lorebook Inspector attaches metadata), then persist chat JSONL
             const genFinished = new Date().toISOString();
             if (targetMsgIndex >= 0 && type !== 'impersonate' && type !== 'quiet') {
                 useChatStore.setState((state) => ({
@@ -403,13 +437,13 @@ export const useGenerationStore = create<GenerationStoreState>((set, get) => ({
                         });
                     }),
                 }));
-                await useChatStore.getState().saveChat();
                 if (type === 'regenerate') {
-                    await eventSource.emit(event_types.MESSAGE_SWIPED, targetMsgIndex);
+                    await eventSource.emit(event_types.MESSAGE_SWIPED, targetMsgIndex, type);
                 } else {
-                    await eventSource.emit(event_types.MESSAGE_RECEIVED, targetMsgIndex);
+                    await eventSource.emit(event_types.MESSAGE_RECEIVED, targetMsgIndex, type);
                     await eventSource.emit(event_types.CHARACTER_MESSAGE_RENDERED, targetMsgIndex);
                 }
+                await useChatStore.getState().saveChat();
             } else if (type === 'impersonate') {
                 await eventSource.emit(event_types.IMPERSONATE_READY, accumulatedText);
             }

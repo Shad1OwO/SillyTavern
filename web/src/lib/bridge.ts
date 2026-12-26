@@ -23,6 +23,8 @@ import {
     setLocalVariable,
     substituteParams,
 } from '@/lib/macros';
+import { useLorebookInspectorStore } from '@/lib/lorebook-inspector';
+import { usePromptCacheStore } from '@/lib/prompt-cache-optimizer';
 import { SlashCommandParser, executeSlashCommands } from '@/lib/slash-commands';
 import { accountStorage } from '@/lib/storage';
 import { useCharacterStore } from '@/stores/useCharacterStore';
@@ -35,8 +37,10 @@ import {
     type GenerationType,
 } from '@/stores/useGenerationStore';
 import { usePersonaStore } from '@/stores/usePersonaStore';
+import { useScriptsStore } from '@/stores/useScriptsStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import { useUiStore } from '@/stores/useUiStore';
+import { useWorldInfoStore } from '@/stores/useWorldInfoStore';
 
 export interface SillyTavernBridgeContext {
     accountStorage: typeof accountStorage;
@@ -85,6 +89,12 @@ export interface SillyTavernBridgeContext {
             del: typeof deleteGlobalVariable;
         };
     };
+    loadWorldInfo: ReturnType<typeof useWorldInfoStore.getState>['loadBook'];
+    saveWorldInfo: ReturnType<typeof useWorldInfoStore.getState>['saveBook'];
+    worldInfoSettings: ReturnType<ReturnType<typeof useWorldInfoStore.getState>['getGlobalSettings']>;
+    scripts: ReturnType<typeof useScriptsStore.getState>['scripts'];
+    openLorebookInspector: () => void;
+    openPromptCacheDashboard: () => void;
     getCurrentChatId: () => string | null;
     openCharacterChat: (fileName: string) => Promise<void>;
     openGroupChat: (groupId: string, chatId?: string) => Promise<void>;
@@ -186,6 +196,12 @@ export function getBridgeContext(): SillyTavernBridgeContext {
                 del: deleteGlobalVariable,
             },
         },
+        loadWorldInfo: (name, forceReload) => useWorldInfoStore.getState().loadBook(name, forceReload),
+        saveWorldInfo: (name, data) => useWorldInfoStore.getState().saveBook(name, data),
+        worldInfoSettings: useWorldInfoStore.getState().getGlobalSettings(),
+        scripts: useScriptsStore.getState().scripts,
+        openLorebookInspector: () => useLorebookInspectorStore.getState().setOpen(true),
+        openPromptCacheDashboard: () => usePromptCacheStore.getState().setDashboardOpen(true),
         getCurrentChatId: () => useChatStore.getState().chatId,
         openCharacterChat: async (fileName: string) => {
             const avatar = useChatStore.getState().characterAvatar;

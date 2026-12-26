@@ -69,6 +69,11 @@ export interface PromptBuildInput {
     worldInfoBefore?: string;
     worldInfoAfter?: string;
     worldInfoDepth?: Array<{ content: string; depth: number; role: 'system' | 'user' | 'assistant' }>;
+    anBefore?: string[];
+    anAfter?: string[];
+    emTop?: string[];
+    emBottom?: string[];
+    outletEntries?: Record<string, string[]>;
     extensionPrompts?: Array<{ id: string; value: string; position: number; depth: number; role: 'system' | 'user' | 'assistant' }>;
     impersonatePrompt?: string;
     quietPrompt?: string;
@@ -133,13 +138,25 @@ export function buildPrompt(input: PromptBuildInput): PromptBuildOutput {
         messages: input.messages,
     };
 
-    const sub = (text: string) => substituteParams(text, envOverrides);
+    const outlets = input.outletEntries ?? {};
+    const sub = (text: string) => {
+        const substituted = substituteParams(text, envOverrides);
+        if (!substituted.includes('{{outlet::')) return substituted;
+        return substituted.replace(/\{\{outlet::([^}]+)\}\}/gi, (_m, name: string) => {
+            const list = outlets[name.trim()];
+            return Array.isArray(list) ? list.join('\n') : '';
+        });
+    };
     const charData = input.character?.data;
 
     const charDescription = sub(charData?.description ?? input.character?.description ?? '');
     const charPersonality = sub(charData?.personality ?? input.character?.personality ?? '');
     const scenario = sub(input.metadata.scenario || charData?.scenario || input.character?.scenario || '');
-    const mesExamples = sub(input.metadata.mes_example || charData?.mes_example || input.character?.mes_example || '');
+    const rawExamples = sub(input.metadata.mes_example || charData?.mes_example || input.character?.mes_example || '');
+    const mesExamples = [...(input.emTop ?? []), rawExamples, ...(input.emBottom ?? [])]
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join('\n');
     const persona = sub(input.personaDescription ?? '');
     const charSystemOverride = sub(charData?.system_prompt ?? '');
     const charPostHistoryOverride = sub(charData?.post_history_instructions ?? '');
@@ -152,14 +169,23 @@ export function buildPrompt(input: PromptBuildInput): PromptBuildOutput {
     // Collect visible chat messages (excluding hidden is_system === true)
     const visibleHistory = input.messages.filter((m) => !m.is_system);
 
-    // Depth injections: Author's Note + Character Depth Prompt + WI Depth + Extension Prompts
+    // Depth injections: Author's Note (+ WI ANTop/ANBottom) + Character Depth Prompt + WI Depth + Extension Prompts
     const depthInjections: Array<{ content: string; depth: number; role: 'system' | 'user' | 'assistant'; label: string }> = [];
 
-    if (input.metadata.note_prompt?.trim()) {
+    const combinedAn = [
+        ...(input.anBefore ?? []),
+        input.metadata.note_prompt?.trim() ?? '',
+        ...(input.anAfter ?? []),
+    ]
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join('\n');
+
+    if (combinedAn) {
         const roleNum = input.metadata.note_role ?? 0;
         const role: 'system' | 'user' | 'assistant' = roleNum === 1 ? 'user' : roleNum === 2 ? 'assistant' : 'system';
         depthInjections.push({
-            content: sub(input.metadata.note_prompt.trim()),
+            content: sub(combinedAn),
             depth: typeof input.metadata.note_depth === 'number' ? input.metadata.note_depth : 4,
             role,
             label: "Author's Note",

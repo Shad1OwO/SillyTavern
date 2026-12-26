@@ -65,8 +65,10 @@ export function CharactersDrawer() {
     const activeCharAvatar = useChatStore((s) => s.characterAvatar);
     const activeGroupId = useChatStore((s) => s.groupId);
 
-    const tags = useSettingsStore((s) => s.rawSettings.tags ?? []);
-    const tagMap = useSettingsStore((s) => s.rawSettings.tag_map ?? {});
+    const rawTags = useSettingsStore((s) => s.rawSettings.tags);
+    const rawTagMap = useSettingsStore((s) => s.rawSettings.tag_map);
+    const tags = useMemo(() => rawTags ?? [], [rawTags]);
+    const tagMap = useMemo(() => rawTagMap ?? {}, [rawTagMap]);
     const showInput = useUiStore((s) => s.showInput);
 
     const filteredCharacters = useMemo(() => {
@@ -392,8 +394,10 @@ function CharacterEditor({
 
     const openCharacterChat = useChatStore((s) => s.openCharacterChat);
     const worldNames = useSettingsStore((s) => s.worldNames);
-    const tags = useSettingsStore((s) => s.rawSettings.tags ?? []);
-    const tagMap = useSettingsStore((s) => s.rawSettings.tag_map ?? {});
+    const rawTags = useSettingsStore((s) => s.rawSettings.tags);
+    const rawTagMap = useSettingsStore((s) => s.rawSettings.tag_map);
+    const tags = rawTags ?? [];
+    const tagMap = rawTagMap ?? {};
     const showConfirm = useUiStore((s) => s.showConfirm);
 
     const [fields, setFields] = useState<CharacterFormFields>(() =>

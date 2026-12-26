@@ -15,7 +15,6 @@ import {
     fetchGroupsList,
     fetchOneCharacter,
     importCharacterFile,
-    importWorldInfoFile,
     isLorebookFile,
 } from '@/lib/api';
 import { eventSource, event_types } from '@/lib/events';
@@ -349,11 +348,8 @@ export const useCharacterStore = create<CharacterStoreState>((set, get) => ({
 
             try {
                 if (allowLorebooks && ['json', 'lorebook'].includes(ext) && (await isLorebookFile(file))) {
-                    const result = await importWorldInfoFile(file);
-                    await useSettingsStore.getState().loadFromServer();
-                    useUiStore
-                        .getState()
-                        .pushToast('success', `Imported lorebook "${result.name ?? file.name}".`, 'World Info');
+                    const { useWorldInfoStore } = await import('@/stores/useWorldInfoStore');
+                    await useWorldInfoStore.getState().importBooks([file]);
                     continue;
                 }
 

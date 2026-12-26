@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import {
     ArrowLeft,
     Bookmark,
+    BookOpen,
     Check,
     CheckSquare,
     ChevronLeft,
@@ -14,6 +15,7 @@ import {
     FastForward,
     FileCode2,
     FolderClock,
+    Gauge,
     GitBranch,
     Menu,
     Paperclip,
@@ -31,6 +33,8 @@ import {
 import type { ChatMessage } from '@/types/sillytavern';
 import { getCharacterThumbnailUrl, getPersonaThumbnailUrl } from '@/lib/api';
 import { formatMessageHtml } from '@/lib/formatter';
+import { useLorebookInspectorStore } from '@/lib/lorebook-inspector';
+import { usePromptCacheStore } from '@/lib/prompt-cache-optimizer';
 import { executeSlashCommands, getSlashCommandCompletions } from '@/lib/slash-commands';
 import { getSwipeCount, getSwipeIndex } from '@/lib/swipes';
 import { useCharacterStore } from '@/stores/useCharacterStore';
@@ -555,6 +559,32 @@ export function ChatViewport() {
                                     >
                                         <FileCode2 size={14} aria-hidden="true" />
                                         Prompt itemization
+                                    </button>
+                                    <button
+                                        id="option_lorebook_inspector"
+                                        type="button"
+                                        role="menuitem"
+                                        className={styles.optionItem}
+                                        onClick={() => {
+                                            setOptionsOpen(false);
+                                            useLorebookInspectorStore.getState().setOpen(true);
+                                        }}
+                                    >
+                                        <BookOpen size={14} aria-hidden="true" />
+                                        Lorebook inspector
+                                    </button>
+                                    <button
+                                        id="option_prompt_cache"
+                                        type="button"
+                                        role="menuitem"
+                                        className={styles.optionItem}
+                                        onClick={() => {
+                                            setOptionsOpen(false);
+                                            usePromptCacheStore.getState().setDashboardOpen(true);
+                                        }}
+                                    >
+                                        <Gauge size={14} aria-hidden="true" />
+                                        Prompt cache
                                     </button>
 
                                     <div className={styles.optionDivider} />
