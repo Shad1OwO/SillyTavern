@@ -4,7 +4,7 @@
  * and third-party extension settings are never dropped on save.
  */
 
-export type UiStyle = 'classic' | 'enhanced' | 'sidebar';
+export type UiStyle = 'classic' | 'enhanced' | 'sidebar' | 'mobile';
 
 export type DrawerId =
     | 'ai-config'
@@ -110,6 +110,9 @@ export interface PowerUserSettings {
     ui_style?: UiStyle;
     ui_basic_settings?: boolean;
     ui_checklist_dismissed?: boolean;
+    ui_mobile_auto?: boolean;
+    ui_mobile_swipe?: boolean;
+    ui_mobile_enter_to_send?: boolean;
     main_text_color?: string;
     italics_text_color?: string;
     underline_text_color?: string;

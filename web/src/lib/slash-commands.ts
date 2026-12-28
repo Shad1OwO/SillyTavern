@@ -449,10 +449,10 @@ export function initBuiltinSlashCommands(): void {
 
     SlashCommandParser.addCommandObject({
         name: 'ui-style',
-        helpString: 'UX+: Switch interface style (classic, enhanced, or sidebar).',
+        helpString: 'Switch interface style (classic, enhanced, sidebar, or mobile).',
         callback: (_args, text) => {
             const val = text.trim().toLowerCase();
-            if (val === 'classic' || val === 'enhanced' || val === 'sidebar') {
+            if (val === 'classic' || val === 'enhanced' || val === 'sidebar' || val === 'mobile') {
                 useSettingsStore.getState().setUiStyle(val);
                 useUiStore.getState().pushToast('info', `Interface style set to ${val}.`, 'UX+');
                 return val;

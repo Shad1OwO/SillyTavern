@@ -284,3 +284,33 @@
     font-size: 0.82rem;
     color: var(--st-text-muted);
 }
+
+:global(body.ux-mobile) .section {
+    padding: 14px;
+}
+
+:global(body.ux-mobile) .tabBtn,
+:global(body.ux-mobile) .smallBtn,
+:global(body.ux-mobile) .primarySmallBtn {
+    min-height: 38px;
+    padding: 8px 12px;
+}
+
+:global(body.ux-mobile) .iconBtn,
+:global(body.ux-mobile) .dangerIconBtn {
+    min-width: 38px;
+    min-height: 38px;
+}
+
+:global(body.ux-mobile) .checkboxRow {
+    min-height: 36px;
+}
+
+@media (max-width: 460px) {
+    :global(body.ux-mobile) .row3 {
+        grid-template-columns: 1fr 1fr;
+    }
+    :global(body.ux-mobile) .row2 {
+        grid-template-columns: 1fr;
+    }
+}

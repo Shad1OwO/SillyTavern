@@ -1,6 +1,7 @@
 'use client';
 
 import { X, CheckCircle2, AlertTriangle, Info, AlertCircle } from 'lucide-react';
+import { useMobileLayout } from '@/lib/mobile';
 import { useUiStore } from '@/stores/useUiStore';
 import { useSettingsStore } from '@/stores/useSettingsStore';
 import styles from './ToastHost.module.css';
@@ -9,14 +10,20 @@ export function ToastHost() {
     const toasts = useUiStore((s) => s.toasts);
     const dismissToast = useUiStore((s) => s.dismissToast);
     const uiStyle = useSettingsStore((s) => s.powerUser.ui_style ?? 'classic');
+    const { isMobileLayout } = useMobileLayout();
 
     if (toasts.length === 0) return null;
 
     const isModern = uiStyle === 'enhanced' || uiStyle === 'sidebar';
+    const positionClass = isMobileLayout
+        ? styles.mobileTop
+        : isModern
+            ? styles.bottomRight
+            : styles.topCenter;
 
     return (
         <div
-            className={`${styles.container} ${isModern ? styles.bottomRight : styles.topCenter}`}
+            className={`${styles.container} ${positionClass}`}
             role="region"
             aria-label="Notifications"
             aria-live="polite"

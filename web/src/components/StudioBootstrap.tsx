@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+    ArrowLeft,
     SlidersHorizontal,
     Plug,
     Type,
@@ -17,6 +18,9 @@ import {
     Menu,
     RefreshCw,
     Upload,
+    Home,
+    MessageSquare,
+    LayoutGrid,
 } from 'lucide-react';
 import type { DrawerId, UiStyle } from '@/types/sillytavern';
 import {
@@ -29,6 +33,7 @@ import {
 import { installSillyTavernBridge } from '@/lib/bridge';
 import { eventSource, event_types } from '@/lib/events';
 import { initLocales, subscribeLocaleChange, translate } from '@/lib/i18n';
+import { syncMobileBodyClass, useMobileLayout } from '@/lib/mobile';
 import { useQuickReplyStore } from '@/lib/extensions/quick-replies';
 import { initMilestone3Hooks } from '@/lib/generation-hooks';
 import { useLorebookInspectorStore } from '@/lib/lorebook-inspector';
@@ -81,6 +86,15 @@ const NAV_ITEMS: NavDrawerItem[] = [
     { id: 'characters', domId: 'rightNavHolder', label: 'Characters', milestone: 'Active', icon: Users },
 ];
 
+const MOBILE_MORE_DRAWER_IDS: DrawerId[] = [
+    'api-connections',
+    'world-info',
+    'personas',
+    'extensions',
+    'formatting',
+    'scripts',
+];
+
 export function StudioBootstrap() {
     const router = useRouter();
     const bootstrapStatus = useUiStore((s) => s.bootstrapStatus);
@@ -88,8 +102,10 @@ export function StudioBootstrap() {
     const activeDrawer = useUiStore((s) => s.activeDrawer);
     const searchOpen = useUiStore((s) => s.searchOpen);
     const mobileNavOpen = useUiStore((s) => s.mobileNavOpen);
+    const onlineStatus = useUiStore((s) => s.onlineStatus);
     const setBootstrapState = useUiStore((s) => s.setBootstrapState);
     const setServerInfo = useUiStore((s) => s.setServerInfo);
+    const openDrawer = useUiStore((s) => s.openDrawer);
     const toggleDrawer = useUiStore((s) => s.toggleDrawer);
     const closeDrawer = useUiStore((s) => s.closeDrawer);
     const setSearchOpen = useUiStore((s) => s.setSearchOpen);
@@ -106,12 +122,29 @@ export function StudioBootstrap() {
     const loadRecentChats = useChatStore((s) => s.loadRecentChats);
     const closeToWelcome = useChatStore((s) => s.closeToWelcome);
 
+    const { isMobileLayout } = useMobileLayout();
+
     const [searchQuery, setSearchQuery] = useState('');
     const [dragDepth, setDragDepth] = useState(0);
     const [, setLocaleTick] = useState(0);
 
     const uiStyle: UiStyle = powerUser.ui_style ?? 'classic';
     const isModern = uiStyle === 'enhanced' || uiStyle === 'sidebar';
+    const isConnected = onlineStatus !== 'no_connection';
+
+    const mobileMoreItems = useMemo(
+        () =>
+            MOBILE_MORE_DRAWER_IDS.map((id) => NAV_ITEMS.find((item) => item.id === id)).filter(
+                (item): item is NavDrawerItem => Boolean(item),
+            ),
+        [],
+    );
+
+    const activeDrawerInMore = activeDrawer !== null && MOBILE_MORE_DRAWER_IDS.includes(activeDrawer);
+
+    useEffect(() => {
+        syncMobileBodyClass(isMobileLayout);
+    }, [isMobileLayout]);
 
     useEffect(() => {
         return subscribeLocaleChange(() => setLocaleTick((n) => n + 1));
@@ -137,6 +170,8 @@ export function StudioBootstrap() {
                     useGenerationStore.getState().setItemizationOpen(false);
                 } else if (useUiStore.getState().chatManagerOpen) {
                     useUiStore.getState().setChatManagerOpen(false);
+                } else if (useUiStore.getState().mobileNavOpen) {
+                    setMobileNavOpen(false);
                 } else if (useUiStore.getState().activeDrawer) {
                     closeDrawer();
                 }
@@ -144,7 +179,7 @@ export function StudioBootstrap() {
         };
         window.addEventListener('keydown', onKeyDown);
         return () => window.removeEventListener('keydown', onKeyDown);
-    }, [closeDrawer, setSearchOpen]);
+    }, [closeDrawer, setMobileNavOpen, setSearchOpen]);
 
     const runBootstrap = async () => {
         setBootstrapState('loading', null);
@@ -241,11 +276,15 @@ export function StudioBootstrap() {
 
     const shellClassName = [
         styles.shell,
-        uiStyle === 'sidebar' ? styles.shellSidebar : '',
-        uiStyle === 'enhanced' ? styles.shellEnhanced : '',
+        !isMobileLayout && uiStyle === 'sidebar' ? styles.shellSidebar : '',
+        !isMobileLayout && uiStyle === 'enhanced' ? styles.shellEnhanced : '',
+        isMobileLayout ? styles.shellMobile : '',
     ]
         .filter(Boolean)
         .join(' ');
+
+    const showMobileTopBar =
+        isMobileLayout && !activeDrawer && (chatMode === 'welcome' || bootstrapStatus !== 'ready');
 
     return (
         <div
@@ -255,86 +294,163 @@ export function StudioBootstrap() {
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
         >
-            <header className={styles.navBar} id="top-settings-holder" aria-label="Workspace navigation">
-                <div className={styles.navHeader}>
-                    <button
-                        type="button"
-                        className={styles.mobileMenuBtn}
-                        onClick={() => setMobileNavOpen(!mobileNavOpen)}
-                        aria-label="Toggle navigation menu"
-                        aria-expanded={mobileNavOpen}
-                    >
-                        <Menu size={18} aria-hidden="true" />
-                    </button>
-                    <button
-                        type="button"
-                        className={styles.brandBtn}
-                        onClick={closeToWelcome}
-                        title="Return to Welcome Screen"
-                    >
-                        SillyTavern <span className={styles.brandTag}>UX+</span>
-                    </button>
-                </div>
-
-                <nav
-                    className={`${styles.navItems} ${mobileNavOpen ? styles.navItemsOpen : ''}`}
-                    aria-label="Primary drawers"
-                >
-                    {NAV_ITEMS.map((item) => {
-                        const Icon = item.icon;
-                        const isActive = activeDrawer === item.id;
-                        return (
-                            <button
-                                key={item.id}
-                                id={item.domId}
-                                type="button"
-                                className={`${styles.navButton} ${isActive ? styles.navButtonActive : ''}`}
-                                onClick={() => toggleDrawer(item.id)}
-                                title={translate(item.label)}
-                                aria-pressed={isActive}
-                            >
-                                <Icon size={18} aria-hidden={true} />
-                                {isModern && (
-                                    <span className={styles.navLabel}>{translate(item.label)}</span>
-                                )}
-                            </button>
-                        );
-                    })}
-                </nav>
-
-                <div className={styles.navFooter}>
-                    {isModern && (
+            {!isMobileLayout && (
+                <header className={styles.navBar} id="top-settings-holder" aria-label="Workspace navigation">
+                    <div className={styles.navHeader}>
                         <button
-                            id="ux_settings_search_button"
                             type="button"
-                            className={styles.searchTrigger}
-                            onClick={() => setSearchOpen(true)}
-                            title="Search panels and settings (Ctrl+K)"
+                            className={styles.mobileMenuBtn}
+                            onClick={() => setMobileNavOpen(!mobileNavOpen)}
+                            aria-label="Toggle navigation menu"
+                            aria-expanded={mobileNavOpen}
                         >
-                            <Search size={15} aria-hidden="true" />
-                            <span>Search</span>
-                            <kbd className={styles.kbd}>Ctrl+K</kbd>
+                            <Menu size={18} aria-hidden="true" />
                         </button>
-                    )}
-                </div>
-            </header>
+                        <button
+                            type="button"
+                            className={styles.brandBtn}
+                            onClick={closeToWelcome}
+                            title="Return to Welcome Screen"
+                        >
+                            SillyTavern <span className={styles.brandTag}>UX+</span>
+                        </button>
+                    </div>
+
+                    <nav
+                        className={`${styles.navItems} ${mobileNavOpen ? styles.navItemsOpen : ''}`}
+                        aria-label="Primary drawers"
+                    >
+                        {NAV_ITEMS.map((item) => {
+                            const Icon = item.icon;
+                            const isActive = activeDrawer === item.id;
+                            return (
+                                <button
+                                    key={item.id}
+                                    id={item.domId}
+                                    type="button"
+                                    className={`${styles.navButton} ${isActive ? styles.navButtonActive : ''}`}
+                                    onClick={() => toggleDrawer(item.id)}
+                                    title={translate(item.label)}
+                                    aria-pressed={isActive}
+                                >
+                                    <Icon size={18} aria-hidden={true} />
+                                    {isModern && (
+                                        <span className={styles.navLabel}>{translate(item.label)}</span>
+                                    )}
+                                </button>
+                            );
+                        })}
+                    </nav>
+
+                    <div className={styles.navFooter}>
+                        {isModern && (
+                            <button
+                                id="ux_settings_search_button"
+                                type="button"
+                                className={styles.searchTrigger}
+                                onClick={() => setSearchOpen(true)}
+                                title="Search panels and settings (Ctrl+K)"
+                            >
+                                <Search size={15} aria-hidden="true" />
+                                <span>Search</span>
+                                <kbd className={styles.kbd}>Ctrl+K</kbd>
+                            </button>
+                        )}
+                    </div>
+                </header>
+            )}
+
+            {showMobileTopBar && (
+                <header className={styles.mobileTopBar} id="top-settings-holder" aria-label="Mobile header">
+                    <div className={styles.mobileTopBarInner}>
+                        <button
+                            type="button"
+                            className={styles.brandBtn}
+                            onClick={() => {
+                                closeDrawer();
+                                closeToWelcome();
+                            }}
+                            title="Return to Welcome Screen"
+                        >
+                            SillyTavern <span className={styles.brandTag}>UX+</span>
+                        </button>
+
+                        <div className={styles.mobileTopActions}>
+                            <button
+                                type="button"
+                                className={`${styles.mobileApiChip} ${isConnected ? styles.mobileApiConnected : ''}`}
+                                onClick={() => openDrawer('api-connections')}
+                                title={isConnected ? 'API connected' : 'Connect to an API'}
+                                aria-label={isConnected ? 'API connected' : 'Connect to an API'}
+                            >
+                                <span className={styles.mobileApiDot} aria-hidden="true" />
+                                <Plug size={15} aria-hidden="true" />
+                            </button>
+                            <button
+                                id="ux_settings_search_button"
+                                type="button"
+                                className={styles.mobileHeaderIconBtn}
+                                onClick={() => setSearchOpen(true)}
+                                title="Search panels"
+                                aria-label="Search panels"
+                            >
+                                <Search size={18} aria-hidden="true" />
+                            </button>
+                        </div>
+                    </div>
+                </header>
+            )}
 
             <div className={styles.workspace}>
                 {activeDrawer && (
                     <aside className={styles.drawerPanel} aria-label="Active drawer">
                         <div className={styles.drawerHeader}>
-                            <h2 className={styles.drawerTitle}>
-                                {translate(NAV_ITEMS.find((i) => i.id === activeDrawer)?.label ?? 'Panel')}
-                            </h2>
+                            <div className={styles.drawerHeaderLeft}>
+                                {isMobileLayout && (
+                                    <button
+                                        type="button"
+                                        className={styles.mobileBackBtn}
+                                        onClick={closeDrawer}
+                                        aria-label="Close panel"
+                                    >
+                                        <ArrowLeft size={19} aria-hidden="true" />
+                                    </button>
+                                )}
+                                <h2 className={styles.drawerTitle}>
+                                    {translate(NAV_ITEMS.find((i) => i.id === activeDrawer)?.label ?? 'Panel')}
+                                </h2>
+                            </div>
                             <button
                                 type="button"
                                 className={styles.iconBtn}
                                 onClick={closeDrawer}
                                 aria-label="Close panel"
                             >
-                                <X size={16} aria-hidden="true" />
+                                <X size={isMobileLayout ? 19 : 16} aria-hidden="true" />
                             </button>
                         </div>
+
+                        {isMobileLayout && activeDrawerInMore && (
+                            <div className={styles.mobileDrawerPills} role="tablist" aria-label="Tool panels">
+                                {mobileMoreItems.map((item) => {
+                                    const Icon = item.icon;
+                                    const selected = activeDrawer === item.id;
+                                    return (
+                                        <button
+                                            key={item.id}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={selected}
+                                            className={`${styles.mobileDrawerPill} ${selected ? styles.mobileDrawerPillActive : ''}`}
+                                            onClick={() => openDrawer(item.id)}
+                                        >
+                                            <Icon size={14} aria-hidden={true} />
+                                            <span>{translate(item.label)}</span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        )}
 
                         {activeDrawer === 'ai-config' ? (
                             <div className={styles.drawerBody}>
@@ -412,6 +528,163 @@ export function StudioBootstrap() {
                     )}
                 </main>
             </div>
+
+            {isMobileLayout && (
+                <nav
+                    className={`${styles.mobileBottomNav} ${chatMode !== 'welcome' && !activeDrawer && !mobileNavOpen ? styles.mobileBottomNavChat : ''}`}
+                    aria-label="Mobile navigation"
+                >
+                    <div className={styles.mobileBottomNavInner}>
+                        <button
+                            type="button"
+                            className={`${styles.mobileTabBtn} ${!activeDrawer && !mobileNavOpen ? styles.mobileTabBtnActive : ''}`}
+                            onClick={() => {
+                                setMobileNavOpen(false);
+                                closeDrawer();
+                            }}
+                            aria-current={!activeDrawer && !mobileNavOpen ? 'page' : undefined}
+                        >
+                            {chatMode === 'welcome' ? (
+                                <Home size={20} aria-hidden="true" />
+                            ) : (
+                                <MessageSquare size={20} aria-hidden="true" />
+                            )}
+                            <span className={styles.mobileTabLabel}>
+                                {translate(chatMode === 'welcome' ? 'Home' : 'Chat')}
+                            </span>
+                        </button>
+
+                        <button
+                            id="rightNavHolder"
+                            type="button"
+                            className={`${styles.mobileTabBtn} ${activeDrawer === 'characters' && !mobileNavOpen ? styles.mobileTabBtnActive : ''}`}
+                            onClick={() => toggleDrawer('characters')}
+                            aria-pressed={activeDrawer === 'characters'}
+                        >
+                            <Users size={20} aria-hidden="true" />
+                            <span className={styles.mobileTabLabel}>{translate('Characters')}</span>
+                        </button>
+
+                        <button
+                            id="ai-config-button"
+                            type="button"
+                            className={`${styles.mobileTabBtn} ${activeDrawer === 'ai-config' && !mobileNavOpen ? styles.mobileTabBtnActive : ''}`}
+                            onClick={() => toggleDrawer('ai-config')}
+                            aria-pressed={activeDrawer === 'ai-config'}
+                        >
+                            <SlidersHorizontal size={20} aria-hidden="true" />
+                            <span className={styles.mobileTabLabel}>{translate('AI')}</span>
+                        </button>
+
+                        <button
+                            id="user-settings-button"
+                            type="button"
+                            className={`${styles.mobileTabBtn} ${activeDrawer === 'user-settings' && !mobileNavOpen ? styles.mobileTabBtnActive : ''}`}
+                            onClick={() => toggleDrawer('user-settings')}
+                            aria-pressed={activeDrawer === 'user-settings'}
+                        >
+                            <Settings size={20} aria-hidden="true" />
+                            <span className={styles.mobileTabLabel}>{translate('Settings')}</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            className={`${styles.mobileTabBtn} ${mobileNavOpen || activeDrawerInMore ? styles.mobileTabBtnActive : ''}`}
+                            onClick={() => setMobileNavOpen(!mobileNavOpen)}
+                            aria-expanded={mobileNavOpen}
+                            aria-haspopup="dialog"
+                        >
+                            <LayoutGrid size={20} aria-hidden="true" />
+                            <span className={styles.mobileTabLabel}>{translate('More')}</span>
+                        </button>
+                    </div>
+                </nav>
+            )}
+
+            {isMobileLayout && mobileNavOpen && (
+                <div
+                    className={styles.mobileSheetBackdrop}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={translate('More')}
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget) setMobileNavOpen(false);
+                    }}
+                >
+                    <div className={styles.mobileMoreSheet}>
+                        <div className={styles.mobileSheetHandle} aria-hidden="true" />
+                        <div className={styles.mobileSheetHeader}>
+                            <h2 className={styles.drawerTitle}>{translate('More')}</h2>
+                            <button
+                                type="button"
+                                className={styles.iconBtn}
+                                onClick={() => setMobileNavOpen(false)}
+                                aria-label="Close menu"
+                            >
+                                <X size={19} aria-hidden="true" />
+                            </button>
+                        </div>
+
+                        <div className={styles.mobileSheetTopRow}>
+                            <button
+                                type="button"
+                                className={styles.mobileSheetActionPill}
+                                onClick={() => {
+                                    setMobileNavOpen(false);
+                                    setSearchOpen(true);
+                                }}
+                            >
+                                <Search size={15} aria-hidden="true" />
+                                <span>{translate('Search panels')}</span>
+                            </button>
+
+                            <button
+                                type="button"
+                                className={`${styles.mobileSheetActionPill} ${isConnected ? styles.mobileSheetApiOk : ''}`}
+                                onClick={() => openDrawer('api-connections')}
+                            >
+                                <span className={styles.mobileApiDot} aria-hidden="true" />
+                                <span>{translate(isConnected ? 'API connected' : 'API disconnected')}</span>
+                            </button>
+                        </div>
+
+                        <div className={styles.mobileMoreGrid}>
+                            {mobileMoreItems.map((item) => {
+                                const Icon = item.icon;
+                                const isActive = activeDrawer === item.id;
+                                return (
+                                    <button
+                                        key={item.id}
+                                        id={item.domId}
+                                        type="button"
+                                        className={`${styles.mobileMoreTile} ${isActive ? styles.mobileMoreTileActive : ''}`}
+                                        onClick={() => openDrawer(item.id)}
+                                        aria-pressed={isActive}
+                                    >
+                                        <Icon size={22} aria-hidden={true} />
+                                        <span className={styles.mobileMoreTileLabel}>{translate(item.label)}</span>
+                                    </button>
+                                );
+                            })}
+                        </div>
+
+                        {chatMode !== 'welcome' && (
+                            <button
+                                type="button"
+                                className={styles.mobileWelcomeRow}
+                                onClick={() => {
+                                    setMobileNavOpen(false);
+                                    closeDrawer();
+                                    closeToWelcome();
+                                }}
+                            >
+                                <Home size={16} aria-hidden="true" />
+                                <span>{translate('Welcome screen')}</span>
+                            </button>
+                        )}
+                    </div>
+                </div>
+            )}
 
             <ChatManagerModal />
             <PromptItemizationModal />

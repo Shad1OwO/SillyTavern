@@ -255,6 +255,10 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
                 loadingChat: false,
             });
 
+            if (typeof document !== 'undefined' && document.body.classList.contains('ux-mobile')) {
+                useUiStore.getState().closeDrawer();
+            }
+
             // Auto-apply locked chat persona if saved in chat_metadata
             if (parsed.metadata.persona) {
                 const personaStore = usePersonaStore.getState();
@@ -346,6 +350,10 @@ export const useChatStore = create<ChatStoreState>((set, get) => ({
                 entityChats: groupChatItems,
                 loadingChat: false,
             });
+
+            if (typeof document !== 'undefined' && document.body.classList.contains('ux-mobile')) {
+                useUiStore.getState().closeDrawer();
+            }
 
             if (isBrandNew) {
                 await get().saveChat({ newChat: true });

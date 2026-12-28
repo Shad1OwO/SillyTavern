@@ -122,7 +122,12 @@ export function applyPowerUserTheme(powerUser: PowerUserSettings): void {
     document.body.classList.toggle('no-blur', Boolean(powerUser.fast_ui_mode));
 
     applyCustomCss(powerUser.custom_css ?? '');
-    applyUxClasses(normalizeUiStyle(powerUser.ui_style), Boolean(powerUser.ui_basic_settings));
+    applyUxClasses(
+        normalizeUiStyle(powerUser.ui_style),
+        Boolean(powerUser.ui_basic_settings),
+        false,
+        powerUser.ui_mobile_auto !== false,
+    );
 
     eventSource.emitAndWait(event_types.THEME_UPDATED);
 }
@@ -183,22 +188,37 @@ export function applyCustomCss(css: string): void {
 }
 
 export function normalizeUiStyle(value: unknown): UiStyle {
-    if (value === 'enhanced' || value === 'sidebar' || value === 'classic') {
+    if (value === 'enhanced' || value === 'sidebar' || value === 'classic' || value === 'mobile') {
         return value;
     }
     return 'classic';
 }
 
-export function applyUxClasses(style: UiStyle, basicMode: boolean, emitEvents = false): void {
+export function applyUxClasses(
+    style: UiStyle,
+    basicMode: boolean,
+    emitEvents = false,
+    mobileAuto = true,
+): void {
     if (typeof document === 'undefined') return;
-    document.body.classList.remove('ux-enhanced', 'ux-sidebar');
+    document.body.classList.remove('ux-enhanced', 'ux-sidebar', 'ux-mobile');
+    const narrow =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(max-width: 768px)').matches;
+    const mobileActive = style === 'mobile' || (mobileAuto && narrow);
+
     if (style === 'enhanced') {
         document.body.classList.add('ux-enhanced');
     } else if (style === 'sidebar') {
         document.body.classList.add('ux-enhanced', 'ux-sidebar');
     }
+    if (mobileActive) {
+        document.body.classList.add('ux-mobile');
+    }
     document.body.classList.toggle('ux-basic-mode', basicMode);
     document.documentElement.dataset.uxStyle = style;
+    document.documentElement.dataset.uxMobile = mobileActive ? 'true' : 'false';
 
     if (emitEvents) {
         eventSource.emitAndWait(UX_EVENTS.STYLE_CHANGED, style);

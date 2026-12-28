@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Noto_Sans, Noto_Sans_Mono } from 'next/font/google';
 import { ToastHost } from '@/components/ToastHost';
 import { PopupHost } from '@/components/PopupHost';
@@ -21,6 +21,13 @@ const notoMono = Noto_Sans_Mono({
 export const metadata: Metadata = {
     title: 'SillyTavern UX+',
     description: 'SillyTavern 1.20.1 + UX+ Next.js frontend workspace for LLM chat, characters, World Info, JavaScript scripts, and prompt caching.',
+};
+
+export const viewport: Viewport = {
+    width: 'device-width',
+    initialScale: 1,
+    viewportFit: 'cover',
+    interactiveWidget: 'resizes-content',
 };
 
 export default function RootLayout({

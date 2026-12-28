@@ -364,3 +364,53 @@
     font-size: 0.82rem;
     color: var(--st-text-muted);
 }
+
+:global(body.ux-mobile) .tabBar {
+    padding: 4px;
+    border-radius: var(--st-radius-md);
+}
+
+:global(body.ux-mobile) .tabBtn {
+    min-height: 38px;
+    font-size: 0.82rem;
+    padding: 8px 4px;
+}
+
+:global(body.ux-mobile) .section {
+    padding: 14px;
+    gap: 12px;
+}
+
+:global(body.ux-mobile) .styleOption {
+    padding: 12px;
+}
+
+:global(body.ux-mobile) .checkboxRow {
+    min-height: 36px;
+    font-size: 0.9rem;
+}
+
+:global(body.ux-mobile) .primaryBtn,
+:global(body.ux-mobile) .secondaryBtn,
+:global(body.ux-mobile) .dangerBtn {
+    min-height: 38px;
+    padding: 8px 12px;
+    font-size: 0.86rem;
+}
+
+:global(body.ux-mobile) .iconBtn,
+:global(body.ux-mobile) .dangerIconBtn {
+    min-width: 36px;
+    min-height: 36px;
+}
+
+:global(body.ux-mobile) .bgGrid {
+    max-height: none;
+}
+
+@media (max-width: 440px) {
+    :global(body.ux-mobile) .colorGrid,
+    :global(body.ux-mobile) .row2 {
+        grid-template-columns: 1fr;
+    }
+}

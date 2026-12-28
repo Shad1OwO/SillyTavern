@@ -25,6 +25,7 @@ const STYLE_CHOICES: { id: UiStyle; label: string }[] = [
     { id: 'classic', label: 'Classic' },
     { id: 'enhanced', label: 'Enhanced' },
     { id: 'sidebar', label: 'Sidebar' },
+    { id: 'mobile', label: 'Mobile' },
 ];
 
 export function WelcomeScreen() {
@@ -47,7 +48,7 @@ export function WelcomeScreen() {
     const activePersonaName = usePersonaStore((s) => s.getActivePersonaName());
 
     const uiStyle: UiStyle = powerUser.ui_style ?? 'classic';
-    const isModern = uiStyle === 'enhanced' || uiStyle === 'sidebar';
+    const isModern = uiStyle === 'enhanced' || uiStyle === 'sidebar' || uiStyle === 'mobile';
     const dismissed = Boolean(powerUser.ui_checklist_dismissed);
 
     const checklistSteps = [

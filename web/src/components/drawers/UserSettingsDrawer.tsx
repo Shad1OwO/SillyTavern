@@ -54,6 +54,7 @@ const UI_STYLE_OPTIONS: Array<{ id: UiStyle; label: string; summary: string }> =
     { id: 'classic', label: 'Classic', summary: 'Compact top icon bar matching original SillyTavern.' },
     { id: 'enhanced', label: 'Enhanced', summary: 'Labeled navigation bar, quick search, bottom-right toasts.' },
     { id: 'sidebar', label: 'Sidebar', summary: 'Enhanced layout with left navigation rail on wide screens.' },
+    { id: 'mobile', label: 'Mobile', summary: 'Bottom navigation bar and full-screen sheets.' },
 ];
 
 const COLOR_FIELDS: Array<{ key: keyof PowerUserSettings; label: string; fallback: string }> = [
@@ -396,6 +397,40 @@ export function UserSettingsDrawer() {
                                 Show welcome getting-started card
                             </button>
                         )}
+                    </section>
+
+                    <section id="ux-mobile-block" className={styles.section}>
+                        <h3 className={styles.sectionHeading}>{translate('Mobile')}</h3>
+
+                        <label className={styles.checkboxRow}>
+                            <input
+                                id="ux_mobile_auto"
+                                type="checkbox"
+                                checked={powerUser.ui_mobile_auto !== false}
+                                onChange={(e) => updatePowerUser({ ui_mobile_auto: e.target.checked })}
+                            />
+                            <span>{translate('Use Mobile layout on small screens')}</span>
+                        </label>
+
+                        <label className={styles.checkboxRow}>
+                            <input
+                                id="ux_mobile_swipe"
+                                type="checkbox"
+                                checked={powerUser.ui_mobile_swipe !== false}
+                                onChange={(e) => updatePowerUser({ ui_mobile_swipe: e.target.checked })}
+                            />
+                            <span>{translate('Swipe messages to switch variants')}</span>
+                        </label>
+
+                        <label className={styles.checkboxRow}>
+                            <input
+                                id="ux_mobile_enter_to_send"
+                                type="checkbox"
+                                checked={Boolean(powerUser.ui_mobile_enter_to_send)}
+                                onChange={(e) => updatePowerUser({ ui_mobile_enter_to_send: e.target.checked })}
+                            />
+                            <span>{translate('Send with Enter key')}</span>
+                        </label>
                     </section>
 
                     <section className={styles.section}>

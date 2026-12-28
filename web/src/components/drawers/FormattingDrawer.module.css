@@ -100,3 +100,17 @@
     font-size: 0.84rem;
     color: var(--st-text-muted);
 }
+
+:global(body.ux-mobile) .section {
+    padding: 14px;
+}
+
+:global(body.ux-mobile) .checkboxRow {
+    min-height: 36px;
+}
+
+@media (max-width: 440px) {
+    :global(body.ux-mobile) .row2 {
+        grid-template-columns: 1fr;
+    }
+}

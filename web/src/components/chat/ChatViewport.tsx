@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type TouchEvent } from 'react';
 import {
     ArrowLeft,
     Bookmark,
@@ -19,6 +19,7 @@ import {
     GitBranch,
     Languages,
     Menu,
+    MoreVertical,
     Paperclip,
     Pencil,
     Plus,
@@ -46,7 +47,9 @@ import {
     type QuickReplyItem,
 } from '@/lib/extensions/quick-replies';
 import { formatMessageHtml } from '@/lib/formatter';
+import { translate } from '@/lib/i18n';
 import { useLorebookInspectorStore } from '@/lib/lorebook-inspector';
+import { useMobileLayout } from '@/lib/mobile';
 import { usePromptCacheStore } from '@/lib/prompt-cache-optimizer';
 import { executeSlashCommands, getSlashCommandCompletions } from '@/lib/slash-commands';
 import { getSwipeCount, getSwipeIndex } from '@/lib/swipes';
@@ -124,7 +127,10 @@ export function ChatViewport() {
     const showInput = useUiStore((s) => s.showInput);
     const pushToast = useUiStore((s) => s.pushToast);
 
+    const { isMobileLayout, swipeGesturesEnabled, enterToSend } = useMobileLayout();
+
     const [optionsOpen, setOptionsOpen] = useState(false);
+    const [expressionExpanded, setExpressionExpanded] = useState(false);
     const [slashSelectedIdx, setSlashSelectedIdx] = useState(0);
     const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -174,6 +180,17 @@ export function ChatViewport() {
         messagesEndRef.current?.scrollIntoView({ behavior: isGenerating ? 'auto' : 'smooth', block: 'end' });
     }, [messages.length, lastMessageLen, chatId, isGenerating]);
 
+    useEffect(() => {
+        if (!optionsOpen) return;
+        const onKeyDown = (e: globalThis.KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setOptionsOpen(false);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [optionsOpen]);
+
     const handleSend = async () => {
         if (isGenerating) return;
         const trimmed = composerText.trim();
@@ -222,9 +239,18 @@ export function ChatViewport() {
             }
         }
 
-        if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault();
-            void handleSend();
+        if (e.key === 'Enter') {
+            if (isMobileLayout && !enterToSend) {
+                if (e.ctrlKey || e.metaKey) {
+                    e.preventDefault();
+                    void handleSend();
+                }
+                return;
+            }
+            if (!e.shiftKey) {
+                e.preventDefault();
+                void handleSend();
+            }
         }
     };
 
@@ -324,15 +350,35 @@ export function ChatViewport() {
                         </button>
                     )}
 
-                    <button
-                        type="button"
-                        className={styles.iconBtn}
-                        onClick={() => void startNewChat()}
-                        title="Start a new chat"
-                        aria-label="Start new chat"
-                    >
-                        <Plus size={16} aria-hidden="true" />
-                    </button>
+                    {!isMobileLayout && (
+                        <button
+                            type="button"
+                            className={styles.iconBtn}
+                            onClick={() => void startNewChat()}
+                            title="Start a new chat"
+                            aria-label="Start new chat"
+                        >
+                            <Plus size={16} aria-hidden="true" />
+                        </button>
+                    )}
+
+                    {isMobileLayout && expressionsEnabled && activeSpritePath && (
+                        <button
+                            type="button"
+                            className={`${styles.mobileHeaderExprBtn} ${expressionExpanded ? styles.mobileHeaderExprBtnActive : ''}`}
+                            onClick={() => setExpressionExpanded((v) => !v)}
+                            title={translate('Toggle expression')}
+                            aria-label={translate('Toggle expression')}
+                            aria-expanded={expressionExpanded}
+                        >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                                src={activeSpritePath}
+                                alt={activeSpriteLabel}
+                                className={styles.mobileHeaderExprImg}
+                            />
+                        </button>
+                    )}
 
                     <button
                         type="button"
@@ -341,18 +387,20 @@ export function ChatViewport() {
                         title="Manage chat files"
                         aria-label="Manage chat files"
                     >
-                        <FolderClock size={16} aria-hidden="true" />
+                        <FolderClock size={isMobileLayout ? 18 : 16} aria-hidden="true" />
                     </button>
 
-                    <button
-                        type="button"
-                        className={`${styles.iconBtn} ${bulkEditMode ? styles.iconBtnActive : ''}`}
-                        onClick={toggleBulkEdit}
-                        title="Bulk edit messages"
-                        aria-pressed={bulkEditMode}
-                    >
-                        <CheckSquare size={16} aria-hidden="true" />
-                    </button>
+                    {!isMobileLayout && (
+                        <button
+                            type="button"
+                            className={`${styles.iconBtn} ${bulkEditMode ? styles.iconBtnActive : ''}`}
+                            onClick={toggleBulkEdit}
+                            title="Bulk edit messages"
+                            aria-pressed={bulkEditMode}
+                        >
+                            <CheckSquare size={16} aria-hidden="true" />
+                        </button>
+                    )}
 
                     <button
                         type="button"
@@ -365,10 +413,29 @@ export function ChatViewport() {
                         title="Edit character or group"
                         aria-label="Edit character"
                     >
-                        <Pencil size={15} aria-hidden="true" />
+                        <Pencil size={isMobileLayout ? 17 : 15} aria-hidden="true" />
                     </button>
                 </div>
             </header>
+
+            {isMobileLayout && expressionsEnabled && activeSpritePath && expressionExpanded && (
+                <div className={styles.mobileExpressionTray}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                        src={activeSpritePath}
+                        alt={activeSpriteLabel}
+                        className={styles.mobileExpressionTrayImg}
+                    />
+                    <button
+                        type="button"
+                        className={styles.mobileExpressionClose}
+                        onClick={() => setExpressionExpanded(false)}
+                        aria-label="Hide expression"
+                    >
+                        <X size={16} aria-hidden="true" />
+                    </button>
+                </div>
+            )}
 
             {bulkEditMode && (
                 <div className={styles.bulkBar} role="region" aria-label="Bulk edit controls">
@@ -429,6 +496,8 @@ export function ChatViewport() {
                                 isEditing={editingIndex === index}
                                 bulkEditMode={bulkEditMode}
                                 isSelected={selectedIndices.includes(index)}
+                                isMobileLayout={isMobileLayout}
+                                swipeGesturesEnabled={swipeGesturesEnabled}
                                 userName={activePersonaName}
                                 charName={entityName}
                                 userAvatar={activePersonaAvatar}
@@ -493,7 +562,7 @@ export function ChatViewport() {
                 </div>
             </div>
 
-            {expressionsEnabled && activeSpritePath && (
+            {expressionsEnabled && activeSpritePath && !isMobileLayout && (
                 <div className={styles.expressionOverlay} aria-hidden="true">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -577,7 +646,7 @@ export function ChatViewport() {
                                 <Menu size={18} aria-hidden="true" />
                             </button>
 
-                            {optionsOpen && (
+                            {optionsOpen && !isMobileLayout && (
                                 <div id="options" className={styles.optionsMenu} role="menu">
                                     <button
                                         id="option_regenerate"
@@ -752,7 +821,11 @@ export function ChatViewport() {
                             id="send_textarea"
                             className={styles.textarea}
                             rows={1}
-                            placeholder={`Message ${entityName}... or type / for commands`}
+                            placeholder={
+                                isMobileLayout
+                                    ? `Message ${entityName}...`
+                                    : `Message ${entityName}... or type / for commands`
+                            }
                             value={composerText}
                             onChange={(e) => {
                                 setComposerText(e.target.value);
@@ -794,6 +867,204 @@ export function ChatViewport() {
                     </div>
                 </div>
             </footer>
+
+            {optionsOpen && isMobileLayout && (
+                <div
+                    className={styles.mobileSheetBackdrop}
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Chat options"
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget) setOptionsOpen(false);
+                    }}
+                >
+                    <div id="options" className={styles.mobileSheet}>
+                        <div className={styles.mobileSheetHandle} aria-hidden="true" />
+                        <div className={styles.mobileSheetHeader}>
+                            <h2 className={styles.mobileSheetTitle}>{translate('Chat options')}</h2>
+                            <button
+                                type="button"
+                                className={styles.iconBtn}
+                                onClick={() => setOptionsOpen(false)}
+                                aria-label="Close options"
+                            >
+                                <X size={18} aria-hidden="true" />
+                            </button>
+                        </div>
+
+                        <div className={styles.mobileSheetGroup}>
+                            <span className={styles.mobileSheetGroupLabel}>{translate('Generation')}</span>
+                            <div className={styles.mobileSheetGrid3}>
+                                <button
+                                    id="option_regenerate"
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    disabled={!canRegenerate}
+                                    onClick={() => {
+                                        setOptionsOpen(false);
+                                        void generate('regenerate');
+                                    }}
+                                >
+                                    <RotateCw size={16} aria-hidden="true" />
+                                    <span>Regenerate</span>
+                                </button>
+                                <button
+                                    id="option_continue"
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    disabled={!canContinue}
+                                    onClick={() => {
+                                        setOptionsOpen(false);
+                                        void generate('continue');
+                                    }}
+                                >
+                                    <FastForward size={16} aria-hidden="true" />
+                                    <span>Continue</span>
+                                </button>
+                                <button
+                                    id="option_impersonate"
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    disabled={!canImpersonate}
+                                    onClick={() => {
+                                        setOptionsOpen(false);
+                                        void generate('impersonate');
+                                    }}
+                                >
+                                    <UserCheck size={16} aria-hidden="true" />
+                                    <span>Impersonate</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className={styles.mobileSheetGroup}>
+                            <span className={styles.mobileSheetGroupLabel}>{translate('Inspect')}</span>
+                            <div className={styles.mobileSheetGrid}>
+                                <button
+                                    id="option_prompt_itemization"
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setOptionsOpen(false);
+                                        setItemizationOpen(true);
+                                    }}
+                                >
+                                    <FileCode2 size={15} aria-hidden="true" />
+                                    <span>Prompt itemization</span>
+                                </button>
+                                <button
+                                    id="option_lorebook_inspector"
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setOptionsOpen(false);
+                                        useLorebookInspectorStore.getState().setOpen(true);
+                                    }}
+                                >
+                                    <BookOpen size={15} aria-hidden="true" />
+                                    <span>Lorebook inspector</span>
+                                </button>
+                                <button
+                                    id="option_prompt_cache"
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setOptionsOpen(false);
+                                        usePromptCacheStore.getState().setDashboardOpen(true);
+                                    }}
+                                >
+                                    <Gauge size={15} aria-hidden="true" />
+                                    <span>Prompt cache</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className={styles.mobileSheetGroup}>
+                            <span className={styles.mobileSheetGroupLabel}>{translate('Chat')}</span>
+                            <div className={styles.mobileSheetGrid}>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setOptionsOpen(false);
+                                        void startNewChat();
+                                    }}
+                                >
+                                    <Plus size={15} aria-hidden="true" />
+                                    <span>Start new chat</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setOptionsOpen(false);
+                                        setChatManagerOpen(true);
+                                    }}
+                                >
+                                    <FolderClock size={15} aria-hidden="true" />
+                                    <span>Manage chat files</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => void handleRenameChat()}
+                                >
+                                    <Pencil size={15} aria-hidden="true" />
+                                    <span>Rename chat</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setOptionsOpen(false);
+                                        toggleBulkEdit();
+                                    }}
+                                >
+                                    <CheckSquare size={15} aria-hidden="true" />
+                                    <span>Bulk edit</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setOptionsOpen(false);
+                                        if (characterAvatar) openCharacterEditor(characterAvatar);
+                                        else if (groupId) openGroupEditor(groupId);
+                                        openDrawer('characters');
+                                    }}
+                                >
+                                    <Users size={15} aria-hidden="true" />
+                                    <span>{mode === 'group' ? 'Edit group' : 'Edit character'}</span>
+                                </button>
+                                {metadata.main_chat && (
+                                    <button
+                                        type="button"
+                                        className={styles.mobileSheetBtn}
+                                        onClick={() => {
+                                            setOptionsOpen(false);
+                                            void backToParentChat();
+                                        }}
+                                    >
+                                        <GitBranch size={15} aria-hidden="true" />
+                                        <span>Parent chat</span>
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setOptionsOpen(false);
+                                        closeToWelcome();
+                                    }}
+                                >
+                                    <ArrowLeft size={15} aria-hidden="true" />
+                                    <span>Close chat</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
@@ -809,6 +1080,8 @@ interface ChatMessageRowProps {
     isEditing: boolean;
     bulkEditMode: boolean;
     isSelected: boolean;
+    isMobileLayout: boolean;
+    swipeGesturesEnabled: boolean;
     userName: string;
     charName: string;
     userAvatar: string;
@@ -838,6 +1111,8 @@ function ChatMessageRow({
     isEditing,
     bulkEditMode,
     isSelected,
+    isMobileLayout,
+    swipeGesturesEnabled,
     userName,
     charName,
     userAvatar,
@@ -856,8 +1131,21 @@ function ChatMessageRow({
     onCheckpoint,
 }: ChatMessageRowProps) {
     const [swipePickerOpen, setSwipePickerOpen] = useState(false);
+    const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
     const [translatedText, setTranslatedText] = useState<string | null>(null);
     const [translating, setTranslating] = useState(false);
+    const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+    useEffect(() => {
+        if (!mobileActionsOpen) return;
+        const onKeyDown = (e: globalThis.KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setMobileActionsOpen(false);
+            }
+        };
+        window.addEventListener('keydown', onKeyDown);
+        return () => window.removeEventListener('keydown', onKeyDown);
+    }, [mobileActionsOpen]);
 
     const formatted = useMemo(() => {
         void regexVersion;
@@ -895,6 +1183,30 @@ function ChatMessageRow({
     const showSwipes = !message.is_user && (swipeCount > 1 || isLast || index === 0);
     const canGenerateRightSwipe = isLast && !message.is_user && canSwipeGenerate && swipeIdx >= swipeCount - 1;
 
+    const handleTouchStart = (e: TouchEvent<HTMLElement>) => {
+        if (!isMobileLayout || !swipeGesturesEnabled || !showSwipes || isEditing) return;
+        if (e.touches.length !== 1) return;
+        touchStartRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    };
+
+    const handleTouchEnd = (e: TouchEvent<HTMLElement>) => {
+        const start = touchStartRef.current;
+        touchStartRef.current = null;
+        if (!start || !isMobileLayout || !swipeGesturesEnabled || !showSwipes || isEditing) return;
+        const touch = e.changedTouches[0];
+        if (!touch) return;
+        const dx = touch.clientX - start.x;
+        const dy = touch.clientY - start.y;
+        if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+        if (dx < 0) {
+            if (swipeCount > 1 || canGenerateRightSwipe) {
+                onSwipe('right');
+            }
+        } else if (swipeCount > 1) {
+            onSwipe('left');
+        }
+    };
+
     const avatarSrc = message.force_avatar
         ? message.force_avatar
         : message.is_user
@@ -905,6 +1217,8 @@ function ChatMessageRow({
         <article
             className={`${styles.mes} ${message.is_user ? styles.mesUser : styles.mesBot} ${message.is_system ? styles.mesHidden : ''} ${isSelected ? styles.mesSelected : ''}`}
             data-mes-id={index}
+            onTouchStart={handleTouchStart}
+            onTouchEnd={handleTouchEnd}
         >
             {bulkEditMode && (
                 <label className={styles.bulkCheck}>
@@ -939,57 +1253,208 @@ function ChatMessageRow({
                     </div>
 
                     {!isEditing && (
-                        <div className={styles.mesActions}>
+                        isMobileLayout ? (
                             <button
                                 type="button"
-                                className={styles.mesActionBtn}
-                                onClick={() => void speakText(message.mes ?? '')}
-                                title="Speak message (TTS)"
-                                aria-label="Speak message"
+                                className={styles.mobileMesMenuBtn}
+                                onClick={() => setMobileActionsOpen(true)}
+                                title="Message actions"
+                                aria-label="Message actions"
+                                aria-expanded={mobileActionsOpen}
+                                aria-haspopup="dialog"
                             >
-                                <Volume2 size={13} aria-hidden="true" />
+                                <MoreVertical size={17} aria-hidden="true" />
                             </button>
-                            <button
-                                type="button"
-                                className={styles.mesActionBtn}
-                                onClick={() => void handleTranslateMessage()}
-                                disabled={translating}
-                                title={translatedText ? 'Hide translation' : 'Translate message'}
-                                aria-label="Translate message"
-                            >
-                                <Languages size={13} aria-hidden="true" />
-                            </button>
-                            <button type="button" className={styles.mesActionBtn} onClick={onStartEdit} title="Edit message">
-                                <Pencil size={13} aria-hidden="true" />
-                            </button>
-                            <button type="button" className={styles.mesActionBtn} onClick={onCopy} title="Copy text">
-                                <Copy size={13} aria-hidden="true" />
-                            </button>
-                            <button
-                                type="button"
-                                className={styles.mesActionBtn}
-                                onClick={onToggleHide}
-                                title={message.is_system ? 'Unhide in prompt' : 'Hide from prompt'}
-                            >
-                                {message.is_system ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
-                            </button>
-                            <button type="button" className={styles.mesActionBtn} onClick={onBranch} title="Branch chat here">
-                                <GitBranch size={13} aria-hidden="true" />
-                            </button>
-                            <button type="button" className={styles.mesActionBtn} onClick={onCheckpoint} title="Create checkpoint">
-                                <Bookmark size={13} aria-hidden="true" />
-                            </button>
-                            <button
-                                type="button"
-                                className={styles.mesActionDanger}
-                                onClick={() => onDelete(false)}
-                                title="Delete message"
-                            >
-                                <Trash2 size={13} aria-hidden="true" />
-                            </button>
-                        </div>
+                        ) : (
+                            <div className={styles.mesActions}>
+                                <button
+                                    type="button"
+                                    className={styles.mesActionBtn}
+                                    onClick={() => void speakText(message.mes ?? '')}
+                                    title="Speak message (TTS)"
+                                    aria-label="Speak message"
+                                >
+                                    <Volume2 size={13} aria-hidden="true" />
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mesActionBtn}
+                                    onClick={() => void handleTranslateMessage()}
+                                    disabled={translating}
+                                    title={translatedText ? 'Hide translation' : 'Translate message'}
+                                    aria-label="Translate message"
+                                >
+                                    <Languages size={13} aria-hidden="true" />
+                                </button>
+                                <button type="button" className={styles.mesActionBtn} onClick={onStartEdit} title="Edit message">
+                                    <Pencil size={13} aria-hidden="true" />
+                                </button>
+                                <button type="button" className={styles.mesActionBtn} onClick={onCopy} title="Copy text">
+                                    <Copy size={13} aria-hidden="true" />
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mesActionBtn}
+                                    onClick={onToggleHide}
+                                    title={message.is_system ? 'Unhide in prompt' : 'Hide from prompt'}
+                                >
+                                    {message.is_system ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+                                </button>
+                                <button type="button" className={styles.mesActionBtn} onClick={onBranch} title="Branch chat here">
+                                    <GitBranch size={13} aria-hidden="true" />
+                                </button>
+                                <button type="button" className={styles.mesActionBtn} onClick={onCheckpoint} title="Create checkpoint">
+                                    <Bookmark size={13} aria-hidden="true" />
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mesActionDanger}
+                                    onClick={() => onDelete(false)}
+                                    title="Delete message"
+                                >
+                                    <Trash2 size={13} aria-hidden="true" />
+                                </button>
+                            </div>
+                        )
                     )}
                 </div>
+
+                {isMobileLayout && mobileActionsOpen && (
+                    <div
+                        className={styles.mobileSheetBackdrop}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-label="Message actions"
+                        onClick={(e) => {
+                            if (e.target === e.currentTarget) setMobileActionsOpen(false);
+                        }}
+                    >
+                        <div className={styles.mobileSheet}>
+                            <div className={styles.mobileSheetHandle} aria-hidden="true" />
+                            <div className={styles.mobileSheetHeader}>
+                                <div className={styles.mobileSheetTitleCol}>
+                                    <h2 className={styles.mobileSheetTitle}>
+                                        {message.name} · #{index}
+                                    </h2>
+                                    <span className={styles.mobileSheetPreview}>
+                                        {(message.mes ?? '').slice(0, 90) || '(empty)'}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    className={styles.iconBtn}
+                                    onClick={() => setMobileActionsOpen(false)}
+                                    aria-label="Close message actions"
+                                >
+                                    <X size={18} aria-hidden="true" />
+                                </button>
+                            </div>
+
+                            <div className={styles.mobileSheetGrid}>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setMobileActionsOpen(false);
+                                        onStartEdit();
+                                    }}
+                                >
+                                    <Pencil size={15} aria-hidden="true" />
+                                    <span>Edit</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setMobileActionsOpen(false);
+                                        onCopy();
+                                    }}
+                                >
+                                    <Copy size={15} aria-hidden="true" />
+                                    <span>Copy</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setMobileActionsOpen(false);
+                                        void speakText(message.mes ?? '');
+                                    }}
+                                >
+                                    <Volume2 size={15} aria-hidden="true" />
+                                    <span>Speak</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    disabled={translating}
+                                    onClick={() => {
+                                        setMobileActionsOpen(false);
+                                        void handleTranslateMessage();
+                                    }}
+                                >
+                                    <Languages size={15} aria-hidden="true" />
+                                    <span>{translatedText ? 'Hide translation' : 'Translate'}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setMobileActionsOpen(false);
+                                        onToggleHide();
+                                    }}
+                                >
+                                    {message.is_system ? <Eye size={15} aria-hidden="true" /> : <EyeOff size={15} aria-hidden="true" />}
+                                    <span>{message.is_system ? 'Unhide in prompt' : 'Hide from prompt'}</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setMobileActionsOpen(false);
+                                        onBranch();
+                                    }}
+                                >
+                                    <GitBranch size={15} aria-hidden="true" />
+                                    <span>Branch here</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetBtn}
+                                    onClick={() => {
+                                        setMobileActionsOpen(false);
+                                        onCheckpoint();
+                                    }}
+                                >
+                                    <Bookmark size={15} aria-hidden="true" />
+                                    <span>Checkpoint</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={styles.mobileSheetDangerBtn}
+                                    onClick={() => {
+                                        setMobileActionsOpen(false);
+                                        onDelete(false);
+                                    }}
+                                >
+                                    <Trash2 size={15} aria-hidden="true" />
+                                    <span>Delete</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    className={`${styles.mobileSheetDangerBtn} ${styles.mobileSheetSpanFull}`}
+                                    onClick={() => {
+                                        setMobileActionsOpen(false);
+                                        onDelete(true);
+                                    }}
+                                >
+                                    <Trash2 size={15} aria-hidden="true" />
+                                    <span>Delete &amp; all below</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
 
                 {isEditing ? (
                     <MessageEditForm

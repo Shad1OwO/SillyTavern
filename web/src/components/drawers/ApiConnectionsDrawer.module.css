@@ -244,3 +244,18 @@
         transform: rotate(360deg);
     }
 }
+
+:global(body.ux-mobile) .section {
+    padding: 14px;
+}
+
+:global(body.ux-mobile) .primaryBtn,
+:global(body.ux-mobile) .secondaryBtn,
+:global(body.ux-mobile) .dangerBtn {
+    min-height: 40px;
+    padding: 9px 14px;
+}
+
+:global(body.ux-mobile) .detailsSummary {
+    min-height: 42px;
+}

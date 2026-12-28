@@ -488,3 +488,37 @@
     background: var(--st-surface-panel);
     display: flex;
 }
+
+:global(body.ux-mobile) .primaryBtn,
+:global(body.ux-mobile) .secondaryBtn,
+:global(body.ux-mobile) .dangerBtn,
+:global(body.ux-mobile) .backBtn {
+    min-height: 40px;
+    padding: 8px 12px;
+}
+
+:global(body.ux-mobile) .iconBtn,
+:global(body.ux-mobile) .rowActionBtn {
+    min-width: 38px;
+    min-height: 38px;
+}
+
+:global(body.ux-mobile) .entityRow {
+    padding: 10px;
+}
+
+:global(body.ux-mobile) .avatar {
+    width: 44px;
+    height: 44px;
+}
+
+:global(body.ux-mobile) .editorSubmitRow {
+    background: var(--st-surface-canvas);
+    padding: 10px 0 4px;
+}
+
+@media (max-width: 440px) {
+    :global(body.ux-mobile) .row2 {
+        grid-template-columns: 1fr;
+    }
+}

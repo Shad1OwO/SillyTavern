@@ -229,3 +229,23 @@
     grid-template-columns: 1fr 90px;
     gap: 8px;
 }
+
+:global(body.ux-mobile) .primaryBtn,
+:global(body.ux-mobile) .smallBtn {
+    min-height: 38px;
+    padding: 8px 12px;
+}
+
+:global(body.ux-mobile) .iconBtn,
+:global(body.ux-mobile) .dangerIconBtn {
+    min-width: 38px;
+    min-height: 38px;
+}
+
+:global(body.ux-mobile) .personaRow {
+    padding: 10px 12px;
+}
+
+:global(body.ux-mobile) .list {
+    max-height: 280px;
+}

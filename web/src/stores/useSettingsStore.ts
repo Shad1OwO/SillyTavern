@@ -64,6 +64,9 @@ const DEFAULT_POWER_USER: PowerUserSettings = {
     ui_style: 'classic',
     ui_basic_settings: false,
     ui_checklist_dismissed: false,
+    ui_mobile_auto: true,
+    ui_mobile_swipe: true,
+    ui_mobile_enter_to_send: false,
     font_scale: 1,
     blur_strength: 10,
     shadow_width: 2,
@@ -216,9 +219,11 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
 
     setUiStyle: (style) => {
         const normalized = normalizeUiStyle(style);
-        const basic = Boolean(get().powerUser.ui_basic_settings);
+        const current = get().powerUser;
+        const basic = Boolean(current.ui_basic_settings);
+        const mobileAuto = current.ui_mobile_auto !== false;
         const nextPowerUser: PowerUserSettings = {
-            ...get().powerUser,
+            ...current,
             ui_style: normalized,
         };
         set((state) => ({
@@ -228,14 +233,16 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
                 power_user: nextPowerUser,
             },
         }));
-        applyUxClasses(normalized, basic, true);
+        applyUxClasses(normalized, basic, true, mobileAuto);
         get().saveDebounced();
     },
 
     setBasicMode: (enabled) => {
-        const style = normalizeUiStyle(get().powerUser.ui_style);
+        const current = get().powerUser;
+        const style = normalizeUiStyle(current.ui_style);
+        const mobileAuto = current.ui_mobile_auto !== false;
         const nextPowerUser: PowerUserSettings = {
-            ...get().powerUser,
+            ...current,
             ui_basic_settings: enabled,
         };
         set((state) => ({
@@ -245,7 +252,7 @@ export const useSettingsStore = create<SettingsStoreState>((set, get) => ({
                 power_user: nextPowerUser,
             },
         }));
-        applyUxClasses(style, enabled, true);
+        applyUxClasses(style, enabled, true, mobileAuto);
         get().saveDebounced();
     },
 

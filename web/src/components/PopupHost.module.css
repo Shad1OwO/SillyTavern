@@ -107,3 +107,28 @@
     color: #ffffff;
     border: 1px solid transparent;
 }
+
+:global(body.ux-mobile) .backdrop {
+    align-items: flex-end;
+    padding: 0;
+}
+
+:global(body.ux-mobile) .card {
+    width: min(520px, 100%);
+    border-radius: 20px 20px 0 0;
+    border-bottom: none;
+    padding: 20px 16px calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+:global(body.ux-mobile) .actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+
+:global(body.ux-mobile) .cancelBtn,
+:global(body.ux-mobile) .okBtn,
+:global(body.ux-mobile) .dangerBtn {
+    min-height: 44px;
+    border-radius: var(--st-radius-md);
+}

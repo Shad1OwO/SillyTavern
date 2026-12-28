@@ -840,3 +840,416 @@
         display: none;
     }
 }
+
+/* =========================================================================
+ * Redesigned Mobile Chat UI (active via Mobile style or auto-mobile)
+ * ========================================================================= */
+
+:global(body.ux-mobile) .chatHeader {
+    padding: calc(env(safe-area-inset-top, 0px) + 8px) 10px 8px 6px;
+    gap: 8px;
+}
+
+:global(body.ux-mobile) .chatHeaderLeft {
+    gap: 8px;
+    flex: 1;
+}
+
+:global(body.ux-mobile) .headerAvatar {
+    width: 34px;
+    height: 34px;
+}
+
+:global(body.ux-mobile) .headerTitle {
+    font-size: 0.94rem;
+}
+
+:global(body.ux-mobile) .chatFileLink {
+    max-width: 100%;
+    overflow: hidden;
+}
+
+:global(body.ux-mobile) .chatFileLink > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+:global(body.ux-mobile) .iconBtn {
+    min-width: 40px;
+    min-height: 40px;
+    padding: 8px;
+    border-radius: 10px;
+}
+
+:global(body.ux-mobile) .bulkBar {
+    flex-wrap: wrap;
+    padding: 8px 12px;
+}
+
+:global(body.ux-mobile) .bulkActions {
+    flex-wrap: wrap;
+}
+
+:global(body.ux-mobile) .messageScroller {
+    padding: 12px 10px 18px;
+    -webkit-overflow-scrolling: touch;
+}
+
+:global(body.ux-mobile) .sheld {
+    width: min(760px, 100%);
+    gap: 10px;
+}
+
+:global(body.ux-mobile) .mes {
+    padding: 12px;
+    gap: 10px;
+    border-radius: 14px;
+}
+
+:global(body.ux-mobile) .mesAvatar {
+    width: 34px;
+    height: 34px;
+}
+
+:global(body.ux-mobile) .mesHeader {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 6px;
+}
+
+:global(body.ux-mobile) .mesIdentity {
+    gap: 4px 6px;
+    min-width: 0;
+}
+
+:global(body.ux-mobile) .mesDate {
+    font-size: 0.72rem;
+}
+
+.mobileMesMenuBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    margin: -6px -6px -6px 0;
+    flex-shrink: 0;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--st-text-muted);
+    cursor: pointer;
+}
+
+.mobileMesMenuBtn:hover {
+    color: var(--st-text-primary);
+    background: var(--st-surface-hover);
+}
+
+:global(body.ux-mobile) .reasoningSummary {
+    min-height: 30px;
+}
+
+:global(body.ux-mobile) .swipeBar {
+    gap: 6px;
+    margin-top: 4px;
+}
+
+:global(body.ux-mobile) .swipeBtn,
+:global(body.ux-mobile) .swipeCounter,
+:global(body.ux-mobile) .swipeActionBtn {
+    min-height: 34px;
+    min-width: 34px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+}
+
+:global(body.ux-mobile) .swipePickerRow {
+    min-height: 40px;
+    padding: 8px 10px;
+}
+
+:global(body.ux-mobile) .smallBtn,
+:global(body.ux-mobile) .dangerSmallBtn,
+:global(body.ux-mobile) .saveEditBtn {
+    min-height: 38px;
+    padding: 8px 12px;
+    font-size: 0.86rem;
+}
+
+/* Mobile Expression Toggle in Chat Header & Expandable Tray */
+.mobileHeaderExprBtn {
+    width: 34px;
+    height: 34px;
+    padding: 1px;
+    border-radius: 50%;
+    border: 1.5px solid color-mix(in srgb, var(--st-accent) 65%, transparent);
+    background: var(--st-surface-elevated);
+    overflow: hidden;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.mobileHeaderExprBtnActive {
+    border-color: var(--st-accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--st-accent) 30%, transparent);
+}
+
+.mobileHeaderExprImg {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+}
+
+.mobileExpressionTray {
+    position: relative;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px 12px;
+    background: color-mix(in srgb, var(--st-surface-panel) 88%, transparent);
+    border-bottom: 1px solid var(--st-border-subtle);
+}
+
+.mobileExpressionTrayImg {
+    max-height: 160px;
+    max-width: 180px;
+    object-fit: contain;
+    filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.4));
+}
+
+.mobileExpressionClose {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    width: 32px;
+    height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--st-border-subtle);
+    border-radius: 50%;
+    background: var(--st-surface-elevated);
+    color: var(--st-text-muted);
+    cursor: pointer;
+}
+
+/* Mobile Composer */
+:global(body.ux-mobile) .composerWrap {
+    padding: 8px 10px 10px;
+}
+
+:global(body.ux-mobile) .composerInner {
+    width: min(760px, 100%);
+    gap: 6px;
+}
+
+:global(body.ux-mobile) .quickReplyBar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    scrollbar-width: none;
+}
+
+:global(body.ux-mobile) .quickReplyBar::-webkit-scrollbar {
+    display: none;
+}
+
+:global(body.ux-mobile) .quickReplyBtn {
+    flex-shrink: 0;
+    min-height: 34px;
+    padding: 6px 12px;
+    font-size: 0.82rem;
+}
+
+:global(body.ux-mobile) .slashRow {
+    min-height: 42px;
+    padding: 10px 12px;
+}
+
+:global(body.ux-mobile) .composerRow {
+    gap: 6px;
+    align-items: flex-end;
+}
+
+:global(body.ux-mobile) .composerIconBtn {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+}
+
+:global(body.ux-mobile) .textarea {
+    min-height: 42px;
+    max-height: 132px;
+    padding: 9px 12px;
+    line-height: 1.35;
+    border-radius: 14px;
+    resize: none;
+}
+
+:global(body.ux-mobile) .sendBtn,
+:global(body.ux-mobile) .stopBtn {
+    width: 44px;
+    height: 42px;
+    border-radius: 12px;
+}
+
+/* Mobile Bottom Sheets (Chat Options & Message Actions) */
+.mobileSheetBackdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 130;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.56);
+    backdrop-filter: blur(4px);
+}
+
+.mobileSheet {
+    width: min(600px, 100%);
+    max-height: 84dvh;
+    overflow-y: auto;
+    border-radius: 20px 20px 0 0;
+    background: var(--st-surface-panel);
+    border: 1px solid var(--st-border-strong);
+    border-bottom: none;
+    box-shadow: 0 -16px 48px rgba(0, 0, 0, 0.5);
+    padding: 10px 14px calc(16px + env(safe-area-inset-bottom, 0px));
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    animation: stChatSheetUp 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes stChatSheetUp {
+    from {
+        transform: translateY(20px);
+        opacity: 0.8;
+    }
+    to {
+        transform: translateY(0);
+        opacity: 1;
+    }
+}
+
+.mobileSheetHandle {
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--st-border-strong);
+    margin: 0 auto 2px;
+}
+
+.mobileSheetHeader {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.mobileSheetTitleCol {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.mobileSheetTitle {
+    margin: 0;
+    font-size: 0.98rem;
+    font-weight: 600;
+}
+
+.mobileSheetPreview {
+    font-size: 0.78rem;
+    color: var(--st-text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.mobileSheetGroup {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.mobileSheetGroupLabel {
+    font-size: 0.74rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--st-text-muted);
+}
+
+.mobileSheetGrid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.mobileSheetGrid3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.mobileSheetBtn,
+.mobileSheetDangerBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: var(--st-radius-md);
+    border: 1px solid var(--st-border-subtle);
+    background: var(--st-surface-elevated);
+    color: var(--st-text-primary);
+    font-size: 0.84rem;
+    font-weight: 500;
+    text-align: left;
+    cursor: pointer;
+}
+
+.mobileSheetGrid3 .mobileSheetBtn {
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    padding: 10px 6px;
+    text-align: center;
+    font-size: 0.78rem;
+}
+
+.mobileSheetBtn:hover:not(:disabled) {
+    background: var(--st-surface-hover);
+    border-color: var(--st-border-strong);
+}
+
+.mobileSheetBtn:disabled {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+.mobileSheetDangerBtn {
+    color: var(--st-danger);
+    border-color: color-mix(in srgb, var(--st-danger) 42%, transparent);
+    background: color-mix(in srgb, var(--st-danger) 8%, transparent);
+}
+
+.mobileSheetDangerBtn:hover {
+    background: color-mix(in srgb, var(--st-danger) 16%, transparent);
+}
+
+.mobileSheetSpanFull {
+    grid-column: 1 / -1;
+    justify-content: center;
+}

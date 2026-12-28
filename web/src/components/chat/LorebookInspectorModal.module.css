@@ -218,3 +218,26 @@
     max-height: 220px;
     overflow-y: auto;
 }
+
+:global(body.ux-mobile) .backdrop {
+    align-items: flex-end;
+    padding: 0;
+}
+
+:global(body.ux-mobile) .card {
+    width: min(760px, 100%);
+    max-height: 90dvh;
+    border-radius: 20px 20px 0 0;
+    border-bottom: none;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+:global(body.ux-mobile) .iconBtn {
+    min-width: 38px;
+    min-height: 38px;
+}
+
+:global(body.ux-mobile) .entrySummary {
+    min-height: 42px;
+    padding: 10px;
+}

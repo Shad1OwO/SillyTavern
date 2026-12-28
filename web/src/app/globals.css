@@ -130,3 +130,32 @@ pre {
 ::-webkit-scrollbar-thumb:hover {
     background: color-mix(in srgb, var(--SmartThemeBodyColor) 36%, transparent);
 }
+
+/* Mobile UI foundation (applied when Mobile style or auto-mobile is active) */
+body.ux-mobile {
+    --st-safe-top: env(safe-area-inset-top, 0px);
+    --st-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --st-mobile-nav-height: 58px;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+}
+
+body.ux-mobile button {
+    touch-action: manipulation;
+}
+
+body.ux-mobile input[type="checkbox"],
+body.ux-mobile input[type="radio"] {
+    accent-color: var(--st-accent);
+    width: 18px;
+    height: 18px;
+    flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+    body.ux-mobile input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+    body.ux-mobile select,
+    body.ux-mobile textarea {
+        font-size: max(16px, 0.95rem);
+    }
+}

@@ -360,3 +360,117 @@
     text-overflow: ellipsis;
     white-space: nowrap;
 }
+
+/* Mobile UI redesign */
+:global(body.ux-mobile) .welcome {
+    padding: 16px 14px 28px;
+}
+
+:global(body.ux-mobile) .inner {
+    width: min(680px, 100%);
+    gap: 18px;
+}
+
+:global(body.ux-mobile) .header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding-bottom: 14px;
+}
+
+:global(body.ux-mobile) .title {
+    font-size: 1.32rem;
+}
+
+:global(body.ux-mobile) .subtitle {
+    font-size: 0.88rem;
+}
+
+:global(body.ux-mobile) .quickActions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+:global(body.ux-mobile) .primaryBtn,
+:global(body.ux-mobile) .secondaryBtn {
+    justify-content: center;
+    min-height: 44px;
+    padding: 10px 12px;
+    border-radius: var(--st-radius-md);
+    font-size: 0.86rem;
+}
+
+:global(body.ux-mobile) .gettingStarted {
+    padding: 14px;
+    gap: 12px;
+}
+
+:global(body.ux-mobile) .stylePills {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+:global(body.ux-mobile) .stylePill {
+    min-height: 40px;
+    border-radius: var(--st-radius-sm);
+    text-align: center;
+    font-size: 0.88rem;
+}
+
+:global(body.ux-mobile) .checklist {
+    flex-direction: column;
+    gap: 8px;
+}
+
+:global(body.ux-mobile) .checklistItem {
+    width: 100%;
+}
+
+:global(body.ux-mobile) .checklistBtn {
+    flex: 1;
+    min-height: 42px;
+    padding: 9px 12px;
+    font-size: 0.88rem;
+}
+
+:global(body.ux-mobile) .recentList {
+    grid-template-columns: 1fr;
+    gap: 8px;
+}
+
+:global(body.ux-mobile) .recentCard {
+    padding: 12px;
+    min-height: 68px;
+}
+
+:global(body.ux-mobile) .avatarWrap {
+    width: 48px;
+    height: 48px;
+}
+
+:global(body.ux-mobile) .charStrip {
+    display: flex;
+    overflow-x: auto;
+    gap: 10px;
+    padding-bottom: 4px;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+}
+
+:global(body.ux-mobile) .charStrip::-webkit-scrollbar {
+    display: none;
+}
+
+:global(body.ux-mobile) .charTile {
+    flex: 0 0 98px;
+    scroll-snap-align: start;
+    padding: 10px 8px;
+}
+
+:global(body.ux-mobile) .charAvatarWrap {
+    width: 62px;
+    height: 62px;
+    border-radius: 14px;
+}
