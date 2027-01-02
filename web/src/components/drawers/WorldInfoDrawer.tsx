@@ -218,7 +218,7 @@ export function WorldInfoDrawer() {
                                     title={active ? 'Disable global lorebook' : 'Enable global lorebook'}
                                 >
                                     {active && <Check size={12} aria-hidden="true" />}
-                                    <span>{book.name}</span>
+                                    <span>{book.file_id}</span>
                                 </button>
                             );
                         })}
@@ -407,7 +407,7 @@ export function WorldInfoDrawer() {
                     <option value="">Select a lorebook to edit...</option>
                     {books.map((book) => (
                         <option key={book.file_id} value={book.file_id}>
-                            {book.name}
+                            {book.file_id}
                         </option>
                     ))}
                 </select>
